@@ -1,0 +1,14 @@
+{
+  "name": "closing-time-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "關門時間 prototype: PC (B) + phone (A) 2-player co-op slice (prologue + chapter 1)",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node tests/server.test.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  }
+}

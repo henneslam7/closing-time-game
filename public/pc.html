@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>關門時間</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/pc.css">
+</head>
+<body>
+<div id="stage"><canvas id="game"></canvas></div>
+
+<div id="objective" class="pc-hud"></div>
+<div id="subtitle" class="pc-sub"></div>
+<div id="broadcast" class="pc-bc"></div>
+<div id="conn" class="pc-conn">連線中…</div>
+
+<div id="lobby" class="pc-screen">
+  <div class="panel pc-panel pc-lobby-card">
+    <div class="pc-lobby-head">
+      <h1 id="lbTitle" class="hand"></h1>
+      <div id="lbSub" class="pc-lb-sub hand"></div>
+    </div>
+    <div class="pc-lobby-body">
+      <div class="pc-lobby-left">
+        <div id="lbScan" class="dim"></div>
+        <div id="roomCode" class="pc-roomcode hand">----</div>
+        <div id="joinUrl" class="pc-joinurl dim"></div>
+        <div class="pc-chips">
+          <span id="chipPc" class="tag pc-chip">PC B</span>
+          <span id="chipPhone" class="tag pc-chip">Phone A</span>
+        </div>
+        <div id="lbStatus" class="pc-lb-status"></div>
+        <button id="startBtn" class="btn primary" disabled>開始</button>
+        <div id="lbKeys" class="pc-keys dim"></div>
+      </div>
+      <div class="pc-lobby-right">
+        <div id="qr" class="pc-qr"></div>
+      </div>
+    </div>
+    <div id="lbDisc" class="pc-disc dim"></div>
+  </div>
+</div>
+
+<div id="keypad" class="pc-overlay" hidden>
+  <div class="panel pc-panel pc-keypad-card">
+    <div id="kpTitle" class="pc-ov-title hand"></div>
+    <div id="kpDisplay" class="pc-kp-display"></div>
+    <div id="kpMsg" class="pc-kp-msg"></div>
+    <div id="kpGrid" class="pc-kp-grid"></div>
+    <div class="pc-kp-hint dim">Esc</div>
+  </div>
+</div>
+
+<div id="inspect" class="pc-overlay" hidden>
+  <div class="panel pc-panel pc-inspect-card">
+    <div id="inTitle" class="pc-ov-title hand"></div>
+    <div id="inText" class="pc-in-text hand"></div>
+    <button id="inClose" class="btn">關閉</button>
+  </div>
+</div>
+
+<div id="cutscene" class="pc-cut" hidden>
+  <div class="pc-bar pc-bar-top"></div>
+  <div id="cutCard" class="pc-card" hidden>
+    <div id="cutCardTitle" class="pc-card-title hand"></div>
+    <div id="cutCardLine" class="pc-card-line hand"></div>
+  </div>
+  <div id="cutBox" class="pc-cutbox">
+    <div id="cutWho" class="pc-who hand"></div>
+    <div id="cutText" class="pc-cuttext hand"></div>
+    <div id="cutNext" class="pc-cutnext dim"></div>
+  </div>
+  <div class="pc-bar pc-bar-bot"></div>
+</div>
+
+<div id="endcard" class="pc-screen pc-end" hidden>
+  <div class="panel pc-panel pc-end-card">
+    <h1 id="endTitle" class="hand"></h1>
+    <div id="endBody" class="pc-end-body hand"></div>
+    <div id="debrief" class="pc-debrief" hidden>
+      <div id="debTitle" class="pc-deb-title hand"></div>
+      <div id="debText" class="pc-deb-text hand"></div>
+    </div>
+    <div id="endWait" class="pc-end-wait dim"></div>
+  </div>
+</div>
+
+<div id="devpanel" class="pc-dev" hidden>
+  <div id="devTitle">DEV</div>
+  <button class="btn" data-cmd="skipToCh1">skipToCh1</button>
+  <button class="btn" data-cmd="special">special</button>
+  <button class="btn" data-cmd="reset">reset</button>
+  <div class="pc-dev-row"><input id="devXY" placeholder="x,y" value="480,320"><button class="btn" data-cmd="teleport">tp</button></div>
+</div>
+
+<div class="noise"></div>
+<script src="/audio.js"></script>
+<script src="/pc.js"></script>
+</body>
+</html>

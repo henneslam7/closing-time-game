@@ -1,0 +1,147 @@
+{
+  "_comment": "Authoritative world data for the prototype slice (prologue + chapter 1). All rects are [x, y, w, h] in world pixels. Every scene is 960x640. Owned by the lead; agents read it, never edit it.",
+  "scenes": {
+    "lobby": {
+      "w": 960,
+      "h": 640,
+      "start": [120, 320],
+      "theme": "lobby",
+      "walls": [
+        [0, 0, 960, 24],
+        [0, 616, 960, 24],
+        [0, 0, 24, 640],
+        [936, 0, 24, 640],
+        [640, 24, 24, 246],
+        [640, 370, 24, 246],
+        [860, 24, 24, 226],
+        [860, 370, 24, 246],
+        [120, 60, 240, 50],
+        [200, 200, 40, 40],
+        [200, 400, 40, 40],
+        [420, 300, 40, 40]
+      ],
+      "shutters": [
+        { "id": "S1", "rect": [640, 270, 24, 100], "open": false }
+      ],
+      "doors": [
+        { "id": "D_SEC", "rect": [860, 250, 24, 120], "open": false }
+      ],
+      "zones": [
+        { "id": "z_monitor", "rect": [890, 260, 46, 100] }
+      ],
+      "interactables": [
+        { "id": "desk_note", "kind": "note", "x": 240, "y": 125, "r": 70, "label": "前台便條" },
+        { "id": "keypad_sec", "kind": "keypad", "x": 840, "y": 310, "r": 70, "len": 3, "door": "D_SEC", "label": "保安室門鎖" }
+      ],
+      "decor": [
+        { "kind": "chalk_line", "x": 200, "y": 180, "w": 40, "h": 8 },
+        { "kind": "desk", "rect": [120, 60, 240, 50] },
+        { "kind": "pillar", "rect": [200, 200, 40, 40] },
+        { "kind": "pillar", "rect": [200, 400, 40, 40] },
+        { "kind": "pillar", "rect": [420, 300, 40, 40] }
+      ],
+      "cameras": [
+        { "id": "CAM1", "label": "CAM 1 大堂北", "rect": [24, 24, 320, 296] },
+        { "id": "CAM2", "label": "CAM 2 大堂南", "rect": [24, 320, 320, 296] },
+        { "id": "CAM3", "label": "CAM 3 大堂中", "rect": [344, 24, 296, 592] },
+        { "id": "CAM4", "label": "CAM 4 保安室", "rect": [664, 24, 272, 592] }
+      ],
+      "plaques": [
+        { "id": "pl1", "mark": "I", "digit": 3, "x": 80, "y": 90 },
+        { "id": "pl2", "mark": "II", "digit": 5, "x": 290, "y": 560 },
+        { "id": "pl3", "mark": "III", "digit": 8, "x": 760, "y": 110 },
+        { "id": "pl4", "mark": "X", "digit": 1, "x": 500, "y": 460, "decoy": true }
+      ],
+      "controls": [
+        { "id": "S1", "kind": "shutter", "target": "S1", "label": "鐵閘 S1" },
+        { "id": "BC", "kind": "broadcast", "label": "廣播測試" }
+      ],
+      "tape": [
+        { "id": "tp_counter", "kind": "box", "rect": [500, 60, 140, 60], "label": "舊服務台" },
+        { "id": "tp_text", "kind": "text", "x": 60, "y": 580, "text": "碧海廣場 1990 開業" }
+      ],
+      "code": "358",
+      "codeHint": "plaques I,II,III in order"
+    },
+    "carpark": {
+      "w": 960,
+      "h": 640,
+      "start": [120, 560],
+      "theme": "carpark",
+      "walls": [
+        [0, 0, 960, 24],
+        [0, 616, 960, 24],
+        [0, 0, 24, 640],
+        [936, 0, 24, 640],
+        [180, 200, 40, 40],
+        [420, 200, 40, 40],
+        [660, 200, 40, 40],
+        [840, 200, 40, 40],
+        [110, 404, 100, 52],
+        [310, 404, 100, 52],
+        [510, 404, 100, 52],
+        [710, 404, 100, 52],
+        [800, 480, 136, 24],
+        [800, 504, 24, 16],
+        [800, 590, 24, 26]
+      ],
+      "shutters": [],
+      "doors": [
+        { "id": "D_GEN", "rect": [800, 520, 24, 70], "open": false }
+      ],
+      "zones": [
+        { "id": "z_shadow", "rect": [500, 200, 160, 160] },
+        { "id": "z_gen", "rect": [830, 510, 100, 100] }
+      ],
+      "pillars": [
+        { "id": "P1", "x": 200, "y": 220, "digit": 7 },
+        { "id": "P2", "x": 440, "y": 220, "digit": 2 },
+        { "id": "P3", "x": 680, "y": 220, "digit": 9 },
+        { "id": "P4", "x": 860, "y": 220, "digit": 4 }
+      ],
+      "cars": [
+        { "id": "carA", "rect": [110, 404, 100, 52], "rank": 3, "pillar": "P4", "plate": "KD 4821" },
+        { "id": "carB", "rect": [310, 404, 100, 52], "rank": 1, "pillar": "P3", "plate": "RT 1907" },
+        { "id": "carC", "rect": [510, 404, 100, 52], "rank": 4, "pillar": "P2", "plate": "MX 6630" },
+        { "id": "carD", "rect": [710, 404, 100, 52], "rank": 2, "pillar": "P1", "plate": "HK 0312" }
+      ],
+      "interactables": [
+        { "id": "carA", "kind": "plate", "x": 160, "y": 470, "r": 70, "label": "舊車" },
+        { "id": "carB", "kind": "plate", "x": 360, "y": 470, "r": 70, "label": "舊車" },
+        { "id": "carC", "kind": "plate", "x": 560, "y": 470, "r": 70, "label": "舊車" },
+        { "id": "carD", "kind": "plate", "x": 760, "y": 470, "r": 70, "label": "舊車" },
+        { "id": "keypad_gen", "kind": "keypad", "x": 770, "y": 555, "r": 70, "len": 4, "door": "D_GEN", "label": "發電機房門鎖" }
+      ],
+      "decor": [
+        { "kind": "chalk_circle", "x": 480, "y": 330, "r": 90 },
+        { "kind": "pillar", "rect": [180, 200, 40, 40] },
+        { "kind": "pillar", "rect": [420, 200, 40, 40] },
+        { "kind": "pillar", "rect": [660, 200, 40, 40] },
+        { "kind": "pillar", "rect": [840, 200, 40, 40] },
+        { "kind": "room", "rect": [800, 480, 136, 136], "label": "發電機房" }
+      ],
+      "cameras": [
+        { "id": "CAM1", "label": "CAM 1 西北", "rect": [24, 24, 456, 296] },
+        { "id": "CAM2", "label": "CAM 2 東北", "rect": [480, 24, 456, 296] },
+        { "id": "CAM3", "label": "CAM 3 西南", "rect": [24, 320, 456, 296] },
+        { "id": "CAM4", "label": "CAM 4 東南", "rect": [480, 320, 456, 296] }
+      ],
+      "controls": [
+        { "id": "L1", "kind": "light", "label": "停車場燈 L1" },
+        { "id": "BC", "kind": "broadcast", "label": "廣播測試" }
+      ],
+      "tape": [
+        { "id": "tp_gate", "kind": "box", "rect": [440, 40, 80, 100], "label": "舊閘（已消失）" },
+        { "id": "tp_text", "kind": "text", "x": 560, "y": 590, "text": "1990 碧海廣場 停車場" },
+        { "id": "tp_note", "kind": "text", "x": 60, "y": 300, "text": "3:07" }
+      ],
+      "code": "9742",
+      "codeHint": "digits of pillars, ordered by car plate rank 1..4 (rank -> pillar)",
+      "shadow": { "ms": 1500, "offset": [-70, -10] }
+    }
+  },
+  "player": { "radius": 14, "speed": 170 },
+  "broadcasts": [
+    { "n": 1, "ms": 7000 }
+  ]
+}
