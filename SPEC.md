@@ -183,3 +183,37 @@ If `Assets.has(id)` use the image, else keep the procedural drawing. Ids (client
 - `doll_face`: 960x640 or any aspect transparent/opaque face for the jumpscare (PC draws it full-screen, cover).
 - `ui_title`: optional title-card image (PC).
 Nothing else is loaded. Missing files and 404s must be silent.
+
+
+---
+
+# v3 — CHAPTER 0「培訓」(tutorial) — everything above still holds unless overridden here
+
+Goal: a short, safe, guided practice (no scares) that teaches both players how to play before the story. All data in `world.scenes.training` (new scene, theme `training`; clients that don't know the theme draw the lobby look). Flow becomes:
+
+`lobby` → **`ch0` (scene `training`)** → `prologue` (scene `lobby`, starts with the existing `intro` cutscene) → `ch1` → `ch2` → `end`.
+
+- PC `{t:'start', skipTutorial?:true}`: without the flag → phase `ch0`, scene `training`, cutscene `tut_intro` (`story.tut_intro`) then free play with the steps below. With `skipTutorial:true` → old behaviour (straight to prologue with the `intro` cutscene). PC `{t:'skipTutorial'}` during `ch0` (PC only, ignored in other phases) → jumps to the end of the tutorial (cutscene `intro`, phase `prologue`). After the last step the cutscene `tut_end` (`story.tut_end`) plays and then phase `prologue` + `intro` cutscene as before.
+- Voice: the game has no voice chat; players must talk on a call. `tut_intro` says so, and the lobby shows `story.ui.lobbyVoiceHint` on both PC and phone.
+- Dev: add `skipTutorial` (same as the PC message) and make `reset` unchanged.
+
+## Tutorial steps (server-checked, `world.scenes.training.tut` has the thresholds; 6 steps, indexes 0..5; a step completes when BOTH of its conditions are met)
+0. **basics** — B: cumulative walked distance ≥ `tut.moveDist` px AND cumulative absolute aim change ≥ `tut.aimRad` rad. A: tapped a CCTV tile to enlarge/shrink it (phone→server `{t:'tutEv', ev:'enlarge'}`, accepted only in phase `ch0`).
+1. **interact** — B: interact with `n_guide` (note; opens an inspect overlay with `story.notes.n_guide` = a short controls cheat-sheet). A: press the `BC` broadcast control once (the normal broadcast; PC hears it).
+2. **shutter** — A: toggle control `S_T` open (shutter `S_T` blocks like a wall while closed, as S1 does). B: walk into zone `z_t2`.
+3. **night** — B: solve `keypad_tut` (code `training.code` "529", len 3 → door `D_T` opens). A: must have switched to `night` mode at least once during this step (the digits are phone-only glyph_digit entities `tg1..tg3`, **night mode only**, exactly like ch1 pillars). Completion = door open AND A used night mode at least once during the step.
+4. **tape** — A: switch to `tape` mode at least once during this step (tape layer shows `tp_text`). B: nothing to do (objective tells B to wait for A's report). Completes when A has used tape mode.
+5. **exit** — B: enter zone `z_t_exit` (needs `D_T` open). A: nothing (objective: watch B leave). Completes → cutscene `tut_end` → prologue.
+Steps are strictly sequential (conditions only count while that step is current, except "A has used mode X during this step" which resets when the step starts). Completing a step sends toast to both (`story.toasts.tut_ok`) and a short `Sfx.ok()` on the client side when `tut.step` increases.
+
+## Messages added
+- PC state `pc.tut` and phone state `ph.tut`: `null` outside `ch0`, else `{step:int, total:6, title:string, help:string}` where `title` = `story.tut.steps[step].title` and `help` = the PC/phone side's own short instruction (`story.tut.steps[step].b` for the PC, `.a` for the phone). **Each side only ever receives its own instruction.** `pc.objective`/`ph.objective` carry the same text as `help` during `ch0` (so existing UIs work unchanged).
+- Phone→server: `{t:'tutEv', ev:'enlarge'}`. PC→server: `{t:'skipTutorial'}`.
+- Server→PC `lobby` message unchanged. PC state in phase `ch0`: `scene:'training'`, everything else as in prologue (shutters/doors/nearby/overlay).
+- Phone `phscene` for training: cameras/controls from world; entities per mode: normal = `player` (B) only; night = `player` + `glyph_digit` tg1..tg3 + (no eyes); tape = `tape_text`/`tape_box` from the scene `tape`.
+
+Info-hiding additions (tests must assert): PC messages never contain the training code "529" digits as glyphs, `tg1..tg3`, `glyph_digit`, or the phone's step instruction texts (`story.tut.steps[*].a`); phone messages never contain the `n_guide` note text, `keypad`, or `story.tut.steps[*].b` texts. Phone in `normal` mode in `training` has no `glyph_digit`.
+
+## Client duties v3
+- **PC (B):** lobby shows two buttons: `#startBtn` = `story.ui.pcStartTut` (starts with the tutorial, the default; Enter also triggers it) and `#skipTutBtn` = `story.ui.pcStartSkip` (sends `start` with `skipTutorial:true`). Also show `story.ui.lobbyVoiceHint`. In `ch0`: a top-center tutorial HUD `#tutHud` (`story.ui.hudTut` with `{n}`/`{total}`, the step title and `pc.tut.help` below) with `data-step="<step>"`; bottom hint `story.ui.pcTutSkipHint` (Tab sends `skipTutorial`); `Sfx.ok()` when `pc.tut.step` increases. Training theme: clean pale training room, labelled areas from decor `room` kinds, S_T/D_T drawn as shutter/door as usual.
+- **Phone (A):** lobby/wait text shows `story.ui.lobbyVoiceHint` (join screen or waiting overlay, one line). In `ch0`: a tutorial banner `#tutHud` (`story.ui.hudTut` with `{n}`/`{total}` + `ph.tut.title`) with `data-step`; `ph.tut.help` already arrives as `ph.objective` (keep the existing objective strip). Send `{t:'tutEv', ev:'enlarge'}` whenever a CCTV tile is enlarged or shrunk by tap (only needs to be sent while `ph.phase==='ch0'`). Controls: shutter `S_T` and `BC` come from `ph.controls` as usual. `Sfx.ok()` when `ph.tut.step` increases.
