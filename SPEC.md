@@ -16,7 +16,7 @@ Run: `npm start` (PORT env, default 3000). Node 22, deps: `ws`, `qrcode` (alread
 | `public/pc.html`, `public/pc.js` | agent PC |
 | `public/phone.html`, `public/phone.js` | agent PHONE |
 | `data/story.json`, `public/theme.css`, `public/audio.js` | agent CONTENT |
-| `data/world.json`, `SPEC.md`, `package.json` | lead (read-only for you) |
+| `data/world.json`, `SPEC.md`, `package.json`, `public/assets.js`, `public/assets/manifest.json` | lead (read-only for you) |
 
 Static serving (server): `/` → `public/pc.html`; everything in `public/` at its path; `/data/story.json` read-only. `/data/world.json` is NOT served (it holds codes and digits); phscene carries shutter/door rects instead. Anything else 404.
 
@@ -112,7 +112,7 @@ notes: {desk_note:{title,text}}
 templates: {plate}                ch1_intro: [{who,text}...]     ch1_end: [{who,text}...]
 special: {text, choices:{accept,refuse,ignore}}
 ```
-All text 繁體中文 廣東話 (口語). Objective keys used by the server: prologue → B: `lobby_b` (start) / `lobby_b_shutter` (shutter open, door still locked) / `lobby_b_code` (door open, walk in); A: `lobby_a`. Ch1 → B: `ch1_b`, `ch1_b_open` (after code ok); A: `ch1_a`; end: `ch1_done`. In `pc.objective` send B's text, in `ph.objective` send A's text.
+All text is 繁體中文 標準書面語 (written Chinese, NOT Cantonese colloquial: use 的/了/沒有/什麼/他/這, never 嘅/咗/喺/唔/冇/啲/佢/哋/嚟/睇). Objective keys used by the server: prologue → B: `lobby_b` (start) / `lobby_b_shutter` (shutter open, door still locked) / `lobby_b_code` (door open, walk in); A: `lobby_a`. Ch1 → B: `ch1_b`, `ch1_b_open` (after code ok); A: `ch1_a`; end: `ch1_done`. In `pc.objective` send B's text, in `ph.objective` send A's text.
 
 ## theme.css contract (CONTENT owner)
 CSS variables on `:root`: `--bg --bg2 --ink --ink-dim --paper --accent --warn --night --tape --font-hand`. Classes: `.panel` (dark paper card with rough border), `.btn`, `.btn.primary`, `.btn.on`, `.tag`, `.hand` (hand-drawn-ish font stack: "Kaiti TC","BiauKai","DFKai-SB","Noto Serif TC","Songti TC",serif), `.dim`, `.center`, `.noise` (animated grain overlay via SVG feTurbulence data-URI, pointer-events:none). Mobile-first, `html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}`.
@@ -129,3 +129,57 @@ Dark ink-wash palette, charcoal/paper grain, rough outlines drawn with slightly 
 3. Ch1: phone night mode shows pillar digits (7,2,9,4); B reads plates → code 9742 → generator door opens → B enters → ch1_end cutscene → end card; phone gets special message → choose → PC debrief shows choice.
 4. Info hiding assertions above pass.
 5. Phone UI usable at 390x844 and landscape 844x390; PC at 1280x720.
+
+
+---
+
+# v2 — CHAPTER 2「公仔圓陣」+ art-slot system (everything above still holds unless overridden here)
+
+Flow now: `lobby` → `prologue` (scene `lobby`) → `ch1` (scene `carpark`) → **`ch2` (scene `mall`)** → `end`.
+- `ch1_end` cutscene no longer ends the game: when it finishes → scene `mall`, phase `ch2`, B at `scenes.mall.start`, cutscene `ch2_intro` (`story.ch2_intro`), objectives below. Phone control state is per scene (`mall` has only `BC`).
+- Phase `end` + the special message now happen after **`ch2_end`** (not after `ch1_end`).
+- Dev: add `skipToCh2` (jump to mall/ch2, no cutscenes, keys 0) and `giveKeys` (set keys = 3). `teleport` unchanged.
+
+## Chapter 2 rules (scene `mall`, all data in `world.scenes.mall`; `world.scenes.mall.dolls` is the config)
+Weeping-angel dolls. 12 dolls `d1..d12` (`n` = 1..12, shown as a number tag on both screens) stand in a ring facing the central shutter `S_UP`. Server owns all doll state (`x,y` start at `dolls.list`).
+
+- **Watching (phone):** A taps a doll on the CCTV → `{t:'watch', id}`. Toggle: adds `id` to the watched set; if the set would exceed `dolls.maxWatch` (2) the **oldest** watched doll is dropped. Tapping a watched doll unwatches it. Watched dolls are frozen.
+- **Advance ("switch"):** every time the watched set changes (add, drop or toggle off) and at least `dolls.minSwitchMs` have passed since the last advance, every doll **not in the new set** moves `dolls.stepPx` straight toward B (stop at `catchR`; ignore walls; clamp to scene). Changes inside the cooldown still update the set but do not advance.
+- **Creep:** additionally, every `dolls.creepMs` ms, all unwatched dolls advance one step the same way.
+- Advance and creep only happen while B is **not** inside a `dolls.safeZones` zone (shops) and not during a cutscene/overlay-free-lock; timers keep running state but do nothing while safe (reset the creep timer when B leaves a shop).
+- **Caught:** at the end of every tick, if any **unwatched** doll is within `dolls.catchR` of B and B is not safe → B is caught: B returns to `mall.start`, all dolls return to `dolls.list`, watched set cleared, creep timer reset, keys already taken are **kept**. Send PC `{t:'caught'}` + toast `story.toasts.caught`; phone `{t:'caught'}` (client: vibrate `[400,100,400]`, short red flash) + toast `story.toasts.caught_ph`.
+- **Dolls are not solid** (B walks through gaps; the ring spacing is ~89 px).
+- **Interact doll:** `{t:'interact'}` picks, among interactables, also dynamic doll interactables `{id:'dN', kind:'doll', label: story.templates.doll_label with {n}}` within `dolls.takeR` of B (nearest wins vs static ones within their own `r`; doll wins when within takeR). Rules: if the doll is **not watched** → toast `story.toasts.doll_unwatched`, nothing else. If watched and it is a key doll not yet taken → `keys += 1`, mark taken, overlay `inspect` (title `templates.doll_title` {n}, text `templates.doll_key`) + toast `story.toasts.key_taken`. If watched and no key / already taken → overlay `inspect` (title `templates.doll_title`, text `templates.doll_empty`).
+- **Notes:** `n_diary`, `n_notice`, `n_ledger` are `note` kind (texts `story.notes.<id>`): each text MUST contain exactly one key-doll hint in Chinese numerals, and together they name exactly the three key dolls from `dolls.keyDolls` (d3 三號, d7 七號, d11 十一號). The diary = 2006 阿強 diary page 1 (any of the three), the notice = the 30-years-ago notice saying 七樓自修室因停電疏散，暫停開放 (must contain `七樓自修室`), the ledger = shop ledger.
+- **Door + jump scare 1:** interactable `door_shop3` (kind `door`, `door:'D_SHOP3'`, `jumpscare:true`): interact opens door `D_SHOP3` the first time and sends PC `{t:'jumpscare', kind:'doll_face', ms:900}` + toast `story.toasts.jumpscare1` ; phone gets `{t:'vibrate', pattern:[200,80,200,80,400]}`. Already open → toast `already_open`.
+- **Lock:** interactable `lock_up` (kind `lock`, `shutter:'S_UP'`): if `keys >= dolls.keysNeeded` → open `S_UP` + toast `story.toasts.lock_open`; else toast `story.toasts.lock_need_keys` (text may contain `{have}` `{need}`, server substitutes).
+- **Exit:** B enters zone `z_up` (only possible once `S_UP` is open) → cutscene `ch2_end` (`story.ch2_end`) → phase `end` (end card + special message as in v1).
+- **Blind rects:** `scenes.mall.blind` — while B is inside any of them the phone does NOT receive the `player` entity (nor `glyph_mark`) in any mode.
+- **tell_b prompt (betrayal groundwork):** the first time the phone is in `night` mode during phase `ch2` → `ph.prompt = {id:'tell_b', text: story.prompts.tell_b.text, choices:[{id:'tell',label},{id:'hide',label}]}` until chosen. Phone→server `{t:'choice', id:'tell_b', choice:'tell'|'hide'}` (first valid choice wins, stored in `room.choices.tell_b`). On `tell`: toast to PC `story.toasts.tell_b_told`. The choice is NOT sent to the PC otherwise (reserved for the debrief later). The existing `special_demo` choice still works as before (`room.choice`).
+
+### Objectives (story keys)
+B: `ch2_b` (keys < 3), `ch2_b_lock` (keys == 3, shutter closed), `ch2_b_open` (shutter open). A: `ch2_a`. After `ch2_end`: `ch2_done` for both (replaces `ch1_done` as the end-phase objective).
+
+### Messages added
+Server → PC `pc` state, when scene is `mall`: `dolls:[{id,n,x,y}]` (no watched flag!), `keys:int`, `keysNeeded:int`. Always present (0 / 3 outside ch2 is fine: send `keys:0,keysNeeded:3`).
+Server → PC events: `{t:'jumpscare', kind, ms}`, `{t:'caught'}`.
+Server → phone `ph.entities` in `mall`: `{kind:'doll', id, n, x, y, watched:bool}` — **normal and night** modes (not tape). `ph.watch = {max:2, ids:[...watched ids], cooldownMs}` always present. `ph.prompt` as above (else null). Phone events: `{t:'caught'}`, `{t:'vibrate', pattern}`.
+Phone → server: `{t:'watch', id}` (ignored unless scene `mall`, phase `ch2`, id is a doll id), `{t:'choice', id:'tell_b', choice}`.
+`pc.interactables` (scene msg) for mall contain the static ones; dolls are dynamic: PC state `nearby` may be `{id:'dN', label, kind:'doll'}`.
+
+Info-hiding additions (tests must assert): PC messages never contain `watched`, `watch`, `tell_b`, `prompt`, `hasKey`, `keyDolls`; phone messages never contain the note texts of the three mall notes, `keys`/`keysNeeded`, `keyDolls`, `hasKey`, `door_shop3`/`lock_up` ids, or any doll-to-key mapping. Phone never receives `player` while B is in a blind rect.
+
+## Client duties v2
+- **PC (B):** draw the `mall` theme (ring of dolls with number tags readable in the flashlight; each shop room; rolldowns/signboards from decor; chalk circle; central shutter). Dolls are NOT lit unless inside the flashlight cone or within ~60 px of B. HUD: `story.ui.hudKeys` with `{have}`/`{need}` (top-right) while scene is `mall`. `caught` → red flash + `Sfx.caught()`; `jumpscare` → full-screen doll face flash for `ms` (procedural) + shake + `Sfx.stinger()`. `pc.nearby.kind==='doll'` → prompt as usual. End card text from story. Decor kinds new: `rolldown {rect}`, `signboard {x,y,text}`; kinds `room` and `chalk_circle` already exist. Interactable kinds new: `door`, `lock`, `doll` (draw nothing special, prompt only).
+- **Phone (A):** draw the `mall` (walls + decor same as PC, dolls as small figures with number tag; watched dolls get a bright ring/eye + "frozen" look, unwatched are plain). Hit-test taps in CCTV tiles against doll entities (world coords, radius ~28 px; enlarged tile too) → send `watch`. Show a power indicator `story.ui.phoneWatch` with `{n}`/`{max}` (a row of 2 dots). Show hint line `story.ui.phoneWatchHint` when scene is `mall`. `ph.prompt` → modal like the special message (own title `story.ui.phonePromptTitle`, not creepy sender) → send choice → hide. `caught` → vibrate + red flash.
+- **Both:** include `<script src="/assets.js"></script>` (before pc.js / phone.js) and call `Assets.load()` at startup (never block on it; draw procedurally until/unless `Assets.has(id)`).
+
+## Art slots (consumed by `Assets`, see `public/assets/manifest.json`)
+If `Assets.has(id)` use the image, else keep the procedural drawing. Ids (clients implement the ones that apply to them; no id is required):
+- `bg_lobby`, `bg_carpark`, `bg_mall`: opaque full-scene backgrounds, 960x640 world px (any bitmap size with the same aspect). **When present: PC and phone draw it instead of floor+walls+decor** (collision is still `walls` from the server; the phone applies its mode tint/filter over it). PC darkness/flashlight still applies on top. Tape mode on the phone: draw it sepia-tinted.
+- `doll`: 56x72 transparent sprite (anchor [0.5, 0.85]), used for dolls on PC and phone.
+- `player_b`: 48x48 transparent, top-down B (anchor [0.5,0.5]); drawn rotated by `aim`.
+- `car` : 100x52 transparent (anchor [0.5,0.5]) drawn at the car rect centers in carpark (PC and phone).
+- `doll_face`: 960x640 or any aspect transparent/opaque face for the jumpscare (PC draws it full-screen, cover).
+- `ui_title`: optional title-card image (PC).
+Nothing else is loaded. Missing files and 404s must be silent.

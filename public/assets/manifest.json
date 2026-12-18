@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "Art slots. Add an entry under assets to override the matching procedural drawing. file is relative to the site root. w/h = size in WORLD pixels when drawn. anchor = [ax, ay] fraction of w/h placed at the world x,y (default [0.5, 0.5]).",
+  "assets": {}
+}
