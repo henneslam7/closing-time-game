@@ -47,7 +47,7 @@ const plate = get('templates.plate') || '';
 check('ui.interactPrompt has {label}', (get('ui.interactPrompt') || '').includes('{label}'));
 check('broadcast1 is the closing announcement', (get('broadcast1') || '').includes('商場即將關門'));
 check('special mentions 司閘', (get('special.text') || '').includes('司閘'));
-check('special mentions 揀', (get('special.text') || '').includes('揀'));
+check('special mentions 選擇', (get('special.text') || '').includes('選擇'));
 
 // --- scan every string
 const all = [];
@@ -58,7 +58,9 @@ const all = [];
 })(story, '');
 check('has strings', all.length > 60, 'count=' + all.length);
 
-const banned = ['358', '9742', '的', '這', '沒有', '什麼', '給', '甚麼', '嗎', '他們'];
+// Story text is standard written Traditional Chinese (not Cantonese colloquial).
+const banned = ['358', '9742',
+  '嘅', '咗', '喺', '唔', '冇', '啲', '嚟', '睇', '佢', '哋', '啱', '乜', '嘢', '咁', '喇', '㗎', '攞', '拎', '畀', '俾', '咩', '晒', '郁', '㩒', '係', '嗰', '點樣', '邊度'];
 all.forEach(([p, s]) => {
   banned.forEach((b) => check('no "' + b + '" in ' + p, !s.includes(b), s));
   check('no ascii digits in ' + p, !/[0-9]/.test(s), s);

@@ -6,9 +6,9 @@
   var story = null;
   var BUILTIN = {
     ui: {
-      phoneJoinTitle: '眼 A · 監控室', phoneConnecting: '連線緊⋯⋯', phoneWaitStart: '已連線，等 PC 開始',
-      phoneControls: '控制', phoneObjective: '而家要做', phoneWatchMonitor: '請睇 monitor',
-      phoneRecorded: '已記錄', phoneJoinGo: '連線', phoneRoomNotFound: '搵唔到呢個房間，再試過',
+      phoneJoinTitle: '眼 A · 監控室', phoneConnecting: '連線中……', phoneWaitStart: '已連線，等待 PC 開始',
+      phoneControls: '控制', phoneObjective: '目前任務', phoneWatchMonitor: '請看電腦畫面',
+      phoneRecorded: '已記錄', phoneJoinGo: '連線', phoneRoomNotFound: '找不到這個房間，請再試一次',
       phoneUnknownNumber: '未知號碼', phoneSender: '司閘',
       modes: { normal: '普通', night: '夜視', tape: '錄影帶' }, camOffline: '訊號中斷', devPanel: '開發面板'
     }
@@ -89,7 +89,7 @@
       case 'error':
         if (m.msg === 'ROOM_NOT_FOUND') {
           stopReconnect = true; clearTimeout(retryTimer);
-          showJoin(S('ui.phoneRoomNotFound', '搵唔到呢個房間，再試過'));
+          showJoin(S('ui.phoneRoomNotFound', '找不到這個房間，請再試一次'));
         }
         break;
       case 'lobby': lobby = m; refreshOverlays(); break;
@@ -133,7 +133,7 @@
     var started = !!(ph && ph.phase && ph.phase !== 'lobby');
     var waiting = $('join').hidden && (!wsOpen || !started);
     $('waiting').hidden = !waiting;
-    var wt = !wsOpen ? S('ui.phoneConnecting') : S('ui.phoneWaitStart', '已連線，等 PC 開始');
+    var wt = !wsOpen ? S('ui.phoneConnecting') : S('ui.phoneWaitStart', '已連線，等待 PC 開始');
     if (wsOpen && lobby && lobby.pc === false) wt += '\n(PC 未連線)';
     $('waitingText').textContent = wt; $('waitingText').style.whiteSpace = 'pre-line';
     $('watch').hidden = !(cutsceneActive && started);

@@ -13,11 +13,11 @@
     'ui.subtitle': '碧海廣場 · 閉店之後',
     'ui.disclaimer': '故事純屬虛構，請於安全環境下遊玩。',
     'ui.pcLobbyTitle': 'B 行者 · 主機畫面',
-    'ui.pcLobbyScan': '用電話掃描 QR code，加入做 A（眼）',
-    'ui.pcLobbyWaitPhone': '等緊 A 部電話連線……',
-    'ui.pcLobbyReady': '兩邊都到齊，㩒「開始」入場',
+    'ui.pcLobbyScan': '請用手機掃描 QR code，加入擔任 A（眼）',
+    'ui.pcLobbyWaitPhone': '等待 A 的手機連線……',
+    'ui.pcLobbyReady': '雙方都已就緒，按「開始」入場',
     'ui.pcStart': '開始',
-    'ui.pcKeyHelp': 'WASD / 方向鍵 郁動 · 滑鼠 照方向 · E / 空白 互動 · Esc 關閉 · Enter 繼續',
+    'ui.pcKeyHelp': 'WASD / 方向鍵 移動 · 滑鼠 照向 · E / 空白 互動 · Esc 關閉 · Enter 繼續',
     'ui.interactPrompt': '按 E：{label}',
     'ui.keypadTitle': '輸入密碼',
     'ui.keypadOk': '密碼正確',
@@ -27,12 +27,12 @@
     'ui.endTitle': '第一章 完',
     'ui.endBody': '未完待續……',
     'ui.debriefTitle': '揭曉',
-    'ui.endWait': '等緊 A 作出選擇……',
+    'ui.endWait': '等待 A 作出選擇……',
     'ui.devPanel': 'DEV',
-    'ui.debrief.accept': 'A 接受咗。',
-    'ui.debrief.refuse': 'A 拒絕咗。',
-    'ui.debrief.ignore': 'A 無理佢。',
-    'ui.debrief.none': 'A 乜都無揀。'
+    'ui.debrief.accept': 'A 接受了。',
+    'ui.debrief.refuse': 'A 拒絕了。',
+    'ui.debrief.ignore': 'A 沒有理會。',
+    'ui.debrief.none': 'A 什麼都沒選。'
   };
   function getPath(o, path) {
     var parts = String(path).split('.');

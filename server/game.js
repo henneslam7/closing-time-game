@@ -542,7 +542,7 @@ class Room {
     } else if (it.kind === 'plate') {
       const car = world.scenes.carpark.cars.find((c) => c.id === it.id);
       if (!car) return;
-      const tpl = this.S('templates.plate', '車牌 {plate}（排行 {rank}，對應柱 {pillar}）');
+      const tpl = this.S('templates.plate', '車牌 {plate}（等級 {rank}，對應柱 {pillar}）');
       const text = tpl
         .split('{plate}').join(car.plate)
         .split('{rank}').join(String(car.rank))
