@@ -11,7 +11,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg,#0b0c0f);colo
   border-radius:5px;padding:8px 18px;cursor:pointer;font-size:18px}
 .pc-panel .btn:hover:not(:disabled),.pc-kp-grid button:hover{background:#2a2d36;border-color:var(--ink,#d8d4c8)}
 .pc-panel .btn.primary,#startBtn{background:#5a1d1d;border-color:#b94a3f;color:#f3e6d8;font-size:26px;padding:10px 40px}
-#startBtn:disabled{opacity:.35;cursor:not-allowed;background:#222;border-color:#555}
+#startBtn:disabled,#skipTutBtn:disabled{opacity:.35;cursor:not-allowed;background:#222;border-color:#555}
+.pc-startrow{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+#startBtn{font-size:24px;padding:10px 30px}
+#skipTutBtn{font-size:16px;padding:6px 18px;color:#b5ae9a}
+.pc-voice{font-size:15px;line-height:1.5;color:#d9c9a8;max-width:380px;padding:6px 10px;border-left:3px solid #b94a3f;background:rgba(90,29,29,.18)}
 .dim{color:var(--ink-dim,#8a867a)}
 
 .pc-hud{position:fixed;left:14px;top:12px;max-width:42vw;font-size:15px;color:#c9c3b0;opacity:.78;pointer-events:none;
@@ -109,3 +113,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg,#0b0c0f);colo
 .pc-flash.on{animation:pcflash .9s ease-out}
 @keyframes pcflash{0%{opacity:.95}15%{opacity:.7}100%{opacity:0}}
 .pc-scare{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:66;pointer-events:none;background:#000}
+
+/* chapter 0 tutorial HUD */
+.pc-tut{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:22;pointer-events:none;width:max-content;max-width:min(440px,46vw);
+  padding:8px 18px 10px;background:rgba(10,12,16,.82);border:2px solid #7e8aa0;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.6);text-align:left}
+.pc-tut-top{display:flex;align-items:baseline;gap:12px}
+.pc-tut-n{font-size:14px;letter-spacing:.12em;color:#9fb4d0;white-space:nowrap}
+.pc-tut-title{font-size:22px;font-weight:700;color:#f0e8d0;letter-spacing:.12em}
+.pc-tut-dots{display:flex;gap:5px;margin:4px 0 5px}
+.pc-tut-dots i{display:block;width:26px;height:4px;border-radius:2px;background:#3a4252}
+.pc-tut-dots i.done{background:#5fa86a}
+.pc-tut-dots i.cur{background:#e8d9a8}
+.pc-tut-help{font-size:18px;line-height:1.55;color:#e4dec8}
+.pc-tut.pulse{animation:pctutok .9s ease-out}
+@keyframes pctutok{0%{border-color:#8fe09a;box-shadow:0 0 22px rgba(120,230,140,.8)}100%{border-color:#7e8aa0}}
+.pc-tut-hint{position:fixed;left:50%;bottom:1.2vh;transform:translateX(-50%);z-index:58;pointer-events:none;font-size:14px;color:#b8b29e;
+  padding:3px 14px;background:rgba(0,0,0,.55);border-radius:10px;letter-spacing:.08em}

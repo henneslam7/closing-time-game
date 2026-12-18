@@ -224,9 +224,10 @@ async function main() {
   // ------------------------------------------------------------ prologue
   section('prologue');
   phone.send({ t: 'start' });
+  phone.send({ t: 'start', skipTutorial: true });
   await sleep(100);
   eq(pc.count('scene'), 0, 'phone cannot start the game');
-  pc.send({ t: 'start' });
+  pc.send({ t: 'start', skipTutorial: true });
   const scene1 = await pc.waitFrame('scene', null, 3000, 0);
   eq(scene1.id, 'lobby', 'scene lobby');
   eq(scene1.w, 960, 'scene w');
@@ -239,6 +240,7 @@ async function main() {
   eq(ph1.cameras.length, 4, 'phscene cameras');
   ok(ph1.controls.some((c) => c.id === 'S1') && ph1.controls.some((c) => c.id === 'BC'), 'phscene controls');
   let st = await until(() => pc.last.pc && pc.last.pc.phase === 'prologue' && pc.last.pc, 3000, 'pc prologue state');
+  eq(st.tut, null, 'skipTutorial start: pc.tut null');
   eq(st.scene, 'lobby', 'pc scene lobby');
   ok(st.cutscene && st.cutscene.id === 'intro' && st.cutscene.lines.length >= 1, 'intro cutscene active');
   await phone.waitFrame('cutscene', (m) => m.active === true, 2000, 0);
@@ -251,6 +253,14 @@ async function main() {
   const ph0 = await until(() => phone.last.ph && phone.last.ph.phase === 'prologue' && phone.last.ph, 3000, 'ph state');
   eq(ph0.objective, story.objectives ? story.objectives.lobby_a : 'objectives.lobby_a', 'A objective lobby_a');
   eq(ph0.mode, 'normal', 'default mode normal');
+  eq(ph0.tut, null, 'skipTutorial start: ph.tut null');
+  // tutorial events / messages are ignored outside ch0
+  phone.send({ t: 'tutEv', ev: 'enlarge' });
+  pc.send({ t: 'skipTutorial' });
+  await sleep(120);
+  eq(pc.last.pc.phase, 'prologue', 'skipTutorial message outside ch0 ignored');
+  ok(pc.last.pc.cutscene && pc.last.pc.cutscene.id === 'intro', 'intro cutscene unaffected by tutEv/skipTutorial outside ch0');
+  eq(phone.last.ph.tut, null, 'ph.tut stays null outside ch0');
 
   // controls locked during the cutscene
   pc.send({ t: 'input', mx: 1, my: 0, aim: 0 });
@@ -968,6 +978,537 @@ async function main() {
   ok(!phFrames.some((f) => f.t === 'ph' && f.mode !== 'night' && f.entities.some((e) => /^glyph_/.test(e.kind))), 'glyph_* only ever in night mode');
   ok(phFrames.some((f) => f.t === 'ph' && f.mode === 'night' && f.scene === 'carpark' && f.entities.some((e) => e.kind === 'glyph_digit')), 'night mode carpark frames do carry glyph_digit');
 
+  // ------------------------------------------------------------ chapter 0 (tutorial)
+  section('chapter 0: tutorial');
+  const TUT_FB_STORY = (i, k) => (story.tut && story.tut.steps && story.tut.steps[i] && story.tut.steps[i][k]) || null;
+  const sameStory = (actual, fromStory, name) => {
+    if (fromStory) eq(actual, fromStory, name + ' (story text)');
+    else ok(typeof actual === 'string' && actual.length > 0, name + ' (non-empty)');
+  };
+  const tcfg = world.scenes.training;
+  async function newRoom(opts) {
+    const rpc = await mk('pc');
+    rpc.send({ t: 'hello', role: 'pc' });
+    const w = await rpc.waitFrame('welcome', null, 3000, 0);
+    const rph = await mk('phone');
+    rph.send({ t: 'hello', role: 'phone', room: w.room });
+    await rpc.waitFrame('lobby', (m) => m.canStart, 3000, 0);
+    const R = { pc: rpc, ph: rph, room: w.room };
+    if (!opts || !opts.noStart) {
+      rpc.send({ t: 'start' });
+      await until(() => rpc.last.pc && rpc.last.pc.phase === 'ch0' && rpc.last.pc.cutscene && rpc.last.pc.cutscene.id === 'tut_intro', 3000, 'ch0 tut_intro');
+    }
+    return R;
+  }
+  const tStep = (R) => (R.pc.last.pc && R.pc.last.pc.tut ? R.pc.last.pc.tut.step : null);
+  const aStep = (R) => (R.ph.last.ph && R.ph.last.ph.tut ? R.ph.last.ph.tut.step : null);
+  async function tTp(R, x, y) {
+    R.pc.send({ t: 'dev', cmd: 'teleport', x, y });
+    await until(() => Math.abs(R.pc.last.pc.player.x - x) < 1 && Math.abs(R.pc.last.pc.player.y - y) < 1, 2000, `tut teleport ${x},${y}`);
+  }
+  async function sweepAim(R, mx, my) {
+    for (const a of [0.2, 1.0, 1.8, 2.6, 3.0, -2.5, -1.5, -0.5]) {
+      R.pc.send({ t: 'input', mx: mx || 0, my: my || 0, aim: a });
+      await sleep(40);
+    }
+  }
+  async function walkFor(R, ms, mx, my, aim) {
+    R.pc.send({ t: 'input', mx, my, aim: aim || 0 });
+    await sleep(ms);
+    R.pc.send({ t: 'input', mx: 0, my: 0, aim: aim || 0 });
+  }
+  async function waitStep(R, n, what) {
+    await until(() => tStep(R) === n && aStep(R) === n, 3000, what || `tutorial step ${n}`);
+  }
+  async function endIntro(R) {
+    R.pc.send({ t: 'cutsceneDone' });
+    await until(() => R.pc.last.pc.cutscene === null, 2000, 'tut_intro done');
+  }
+
+  // ---- full run: every step with its negative cases
+  const T = await newRoom();
+  {
+    const { pc: tp_, ph: th } = T;
+    const sc0 = await tp_.waitFrame('scene', null, 3000, 0);
+    eq(sc0.id, 'training', 'ch0: PC scene training');
+    eq(sc0.theme, 'training', 'ch0: scene theme training');
+    eq(sc0.shutters.map((x) => x.id).join(), 'S_T', 'ch0: PC scene shutters S_T');
+    eq(sc0.doors.map((x) => x.id).join(), 'D_T', 'ch0: PC scene doors D_T');
+    eq(sc0.interactables.map((x) => x.id).sort().join(), 'keypad_tut,n_guide', 'ch0: PC interactables');
+    ok(sc0.interactables.every((i) => Object.keys(i).sort().join() === 'id,kind,label,r,x,y'), 'ch0: interactables only id,kind,x,y,r,label');
+    const phs = await th.waitFrame('phscene', null, 3000, 0);
+    eq(phs.id, 'training', 'ch0: phscene training');
+    eq(phs.cameras.length, 4, 'ch0: 4 cameras');
+    eq(phs.controls.map((c) => c.id).sort().join(), 'BC,S_T', 'ch0: phone controls S_T + BC');
+    let st0 = tp_.last.pc;
+    eq(st0.phase, 'ch0', 'ch0: phase');
+    eq(st0.scene, 'training', 'ch0: pc scene');
+    eq(st0.player.x, tcfg.start[0], 'ch0: start x');
+    eq(st0.player.y, tcfg.start[1], 'ch0: start y');
+    eq(st0.cutscene.id, 'tut_intro', 'ch0: tut_intro cutscene first');
+    ok(st0.cutscene.lines.length >= 1, 'tut_intro has lines');
+    if (story.tut_intro) eq(JSON.stringify(st0.cutscene.lines), JSON.stringify(story.tut_intro.map((l) => ({ who: l.who || '', text: l.text }))), 'tut_intro lines from story');
+    await th.waitFrame('cutscene', (m) => m.active === true, 2000, 0);
+    ok(st0.tut && st0.tut.step === 0 && st0.tut.total === 6, 'ch0: pc.tut step 0 of 6');
+    ok(th.last.ph.tut && th.last.ph.tut.step === 0 && th.last.ph.tut.total === 6, 'ch0: ph.tut step 0 of 6');
+    eq(Object.keys(tp_.last.pc.tut).sort().join(), 'help,step,title,total', 'pc.tut shape');
+    eq(Object.keys(th.last.ph.tut).sort().join(), 'help,step,title,total', 'ph.tut shape');
+    sameStory(tp_.last.pc.tut.title, TUT_FB_STORY(0, 'title'), 'pc.tut.title step 0');
+    sameStory(tp_.last.pc.tut.help, TUT_FB_STORY(0, 'b'), 'pc.tut.help step 0');
+    sameStory(th.last.ph.tut.help, TUT_FB_STORY(0, 'a'), 'ph.tut.help step 0');
+    eq(tp_.last.pc.objective, tp_.last.pc.tut.help, 'pc.objective == pc.tut.help in ch0');
+    eq(th.last.ph.objective, th.last.ph.tut.help, 'ph.objective == ph.tut.help in ch0');
+    ok(tp_.last.pc.tut.help !== th.last.ph.tut.help, 'A and B get different instructions');
+    eq(th.last.ph.mode, 'normal', 'ch0: phone starts in normal mode');
+
+    // controls are locked during tut_intro; aim does not count; events before step 0 are free
+    await walkFor(T, 300, 1, 0, 0);
+    await sweepAim(T, 0, 0);
+    eq(tp_.last.pc.player.x, tcfg.start[0], 'ch0: B locked during tut_intro');
+    await endIntro(T);
+    await sleep(150);
+    eq(tStep(T), 0, 'ch0: still step 0 (aim during cutscene not counted)');
+
+    // ---- step 0 basics
+    // phone-side input / wrong-role events must not count
+    th.send({ t: 'input', mx: 1, my: 0, aim: 3 });
+    th.send({ t: 'input', mx: 1, my: 0, aim: -3 });
+    tp_.send({ t: 'tutEv', ev: 'enlarge' }); // PC cannot send phone events
+    th.send({ t: 'tutEv', ev: 'bogus' });
+    await sleep(150);
+    eq(tp_.last.pc.player.x, tcfg.start[0], 'phone input never moves B');
+    // B does everything but A has not enlarged -> no completion
+    await sweepAim(T, 0, 0);
+    await walkFor(T, 1300, 1, 0, 0);
+    await sleep(250);
+    ok(tp_.last.pc.player.x - tcfg.start[0] > tcfg.tut.moveDist, 'B walked past moveDist');
+    eq(tStep(T), 0, 'step 0: B done but no phone enlarge event -> not complete');
+    eq(aStep(T), 0, 'step 0: phone also sees step 0');
+    // an invalid tutEv does not complete either
+    th.send({ t: 'tutEv', ev: 'shrink' });
+    await sleep(150);
+    eq(tStep(T), 0, 'step 0: unknown tutEv ignored');
+    // interact with the guide board too early must not count for step 1
+    await tTp(T, 240, 150);
+    await until(() => tp_.last.pc.nearby && tp_.last.pc.nearby.id === 'n_guide', 2000, 'nearby n_guide');
+    eq(tp_.last.pc.nearby.kind, 'note', 'n_guide is a note');
+    tp_.send({ t: 'interact' });
+    await until(() => tp_.last.pc.overlay && tp_.last.pc.overlay.type === 'inspect', 2000, 'n_guide overlay (early)');
+    const guideText = tp_.last.pc.overlay.text;
+    ok(guideText && guideText.length > 0, 'n_guide overlay has text');
+    sameStory(guideText, story.notes && story.notes.n_guide && story.notes.n_guide.text, 'n_guide text');
+    if (story.notes && story.notes.n_guide && story.notes.n_guide.title) eq(tp_.last.pc.overlay.title, story.notes.n_guide.title, 'n_guide title from story');
+    tp_.send({ t: 'closeOverlay' });
+    await until(() => tp_.last.pc.overlay === null, 2000, 'guide overlay closed');
+    eq(tStep(T), 0, 'early n_guide interact does not complete step 0');
+    const mkOk0P = tp_.mark();
+    const mkOk0A = th.mark();
+    th.send({ t: 'tutEv', ev: 'enlarge' });
+    await waitStep(T, 1, 'step 0 -> 1');
+    const ok0 = await tp_.waitFrame('toast', null, 2000, mkOk0P);
+    sameStory(ok0.text, story.toasts && story.toasts.tut_ok, 'PC tut_ok toast on step 0');
+    const ok0a = await th.waitFrame('toast', null, 2000, mkOk0A);
+    eq(ok0a.text, ok0.text, 'phone gets the same tut_ok toast');
+    sameStory(tp_.last.pc.tut.title, TUT_FB_STORY(1, 'title'), 'pc.tut.title step 1');
+    sameStory(tp_.last.pc.tut.help, TUT_FB_STORY(1, 'b'), 'pc.tut.help step 1');
+    sameStory(th.last.ph.tut.help, TUT_FB_STORY(1, 'a'), 'ph.tut.help step 1');
+    eq(tp_.last.pc.objective, tp_.last.pc.tut.help, 'objective follows step 1 help (PC)');
+    eq(th.last.ph.objective, th.last.ph.tut.help, 'objective follows step 1 help (phone)');
+
+    // ---- step 1 interact + broadcast
+    // interact alone is not enough (the interact from step 0 did not count)
+    const mkB1P = tp_.mark();
+    const mkB1A = th.mark();
+    th.send({ t: 'ctl', id: 'BC' });
+    const tb = await tp_.waitFrame('broadcast', (m) => m.n === 0, 2000, mkB1P);
+    eq(tb.text, story.broadcast_test || 'broadcast_test', 'ch0 BC broadcast text (PC hears it)');
+    await th.waitFrame('broadcast', (m) => m.n === 0, 2000, mkB1A);
+    await sleep(250);
+    eq(tStep(T), 1, 'step 1: BC alone does not complete (guide read in step 0 not counted)');
+    tp_.send({ t: 'interact' });
+    await waitStep(T, 2, 'step 1 -> 2');
+    ok(tp_.last.pc.overlay && tp_.last.pc.overlay.type === 'inspect', 'guide overlay opened by the step-1 interact');
+    tp_.send({ t: 'closeOverlay' });
+    await until(() => tp_.last.pc.overlay === null, 2000, 'overlay closed');
+    ok(tp_.count('toast', (m) => m.text === ok0.text) >= 2, 'tut_ok toast sent again for step 1');
+
+    // ---- step 2 shutter
+    // B in the zone with the shutter closed is not enough (B cannot even get there normally)
+    await tTp(T, 500, 320);
+    await sleep(250);
+    eq(tStep(T), 2, 'step 2: B inside z_t2 but S_T closed -> not complete');
+    await tTp(T, 200, 320);
+    // closed S_T blocks B like a wall
+    await tTp(T, 400, 320);
+    await walkFor(T, 700, 1, 0, 0);
+    ok(tp_.last.pc.player.x < 440 - world.player.radius + 1, `closed S_T blocks B (x=${tp_.last.pc.player.x})`);
+    // A tries modes during this step (must not leak into step 3)
+    th.send({ t: 'setMode', mode: 'night' });
+    await until(() => th.last.ph.mode === 'night', 2000, 'night during step 2');
+    th.send({ t: 'setMode', mode: 'tape' });
+    await until(() => th.last.ph.mode === 'tape', 2000, 'tape during step 2');
+    th.send({ t: 'setMode', mode: 'normal' });
+    await until(() => th.last.ph.mode === 'normal', 2000, 'normal again');
+    // A opens the shutter but B is not in the zone yet
+    const mkS2P = tp_.mark();
+    th.send({ t: 'ctl', id: 'S_T' });
+    await until(() => tp_.last.pc.shutters.find((x) => x.id === 'S_T').open === true && th.last.ph.shutters.find((x) => x.id === 'S_T').open === true, 2000, 'S_T open');
+    ok(th.last.ph.controls.find((c) => c.id === 'S_T').on === true, 'phone S_T control on');
+    const sTo = await tp_.waitFrame('toast', (m) => m.text !== ok0.text, 2000, mkS2P);
+    eq(sTo.text, story.toasts ? story.toasts.shutter_open : 'toasts.shutter_open', 'S_T open toast to PC');
+    await sleep(250);
+    eq(tStep(T), 2, 'step 2: shutter open but B not in z_t2 -> not complete');
+    // B walks through the open shutter into z_t2
+    await tTp(T, 400, 320);
+    await walkFor(T, 900, 1, 0, 0);
+    await waitStep(T, 3, 'step 2 -> 3');
+    ok(tp_.last.pc.player.x > 470, 'B walked through the open shutter');
+
+    // ---- step 3 night + keypad
+    sameStory(tp_.last.pc.tut.title, TUT_FB_STORY(3, 'title'), 'pc.tut.title step 3');
+    ok(!th.last.ph.entities.some((e) => e.kind === 'glyph_digit'), 'phone normal mode in training: no glyph_digit');
+    eq(th.last.ph.entities.filter((e) => e.kind === 'player').length, 1, 'phone normal mode: player entity');
+    ok(!th.last.ph.entities.some((e) => /^(glyph_|plaque|shadow|tape_)/.test(e.kind)), 'phone normal mode: only player entity in training');
+    await tTp(T, 820, 310);
+    await until(() => tp_.last.pc.nearby && tp_.last.pc.nearby.id === 'keypad_tut', 2000, 'nearby keypad_tut');
+    tp_.send({ t: 'interact' });
+    await until(() => tp_.last.pc.overlay && tp_.last.pc.overlay.type === 'keypad', 2000, 'tut keypad overlay');
+    eq(tp_.last.pc.overlay.id, 'keypad_tut', 'tut keypad overlay id');
+    eq(tp_.last.pc.overlay.len, 3, 'tut keypad len 3');
+    let mkK = tp_.mark();
+    tp_.send({ t: 'submitCode', id: 'keypad_tut', code: '111' });
+    let cr0 = await tp_.waitFrame('codeResult', null, 2000, mkK);
+    eq(cr0.ok, false, 'wrong tut code rejected');
+    tp_.send({ t: 'submitCode', id: 'keypad_tut', code: '358' }); // the prologue code is not the tutorial code
+    cr0 = await tp_.waitFrame('codeResult', null, 2000, tp_.mark());
+    eq(cr0.ok, false, 'prologue code rejected by the tutorial keypad');
+    eq(tp_.last.pc.doors.find((d) => d.id === 'D_T').open, false, 'D_T still closed');
+    mkK = tp_.mark();
+    tp_.send({ t: 'submitCode', id: 'keypad_tut', code: String(tcfg.code) });
+    cr0 = await tp_.waitFrame('codeResult', null, 2000, mkK);
+    eq(cr0.ok, true, 'tutorial code accepted');
+    eq(cr0.id, 'keypad_tut', 'codeResult id keypad_tut');
+    await until(() => tp_.last.pc.doors.find((d) => d.id === 'D_T').open === true && tp_.last.pc.overlay === null, 2000, 'D_T open');
+    await until(() => th.last.ph.doors.find((d) => d.id === 'D_T').open === true, 2000, 'phone sees D_T open');
+    const ktoast = await tp_.waitFrame('toast', null, 2000, mkK);
+    eq(ktoast.text, story.toasts ? story.toasts.code_ok : 'toasts.code_ok', 'code_ok toast for tutorial keypad');
+    await sleep(300);
+    eq(tStep(T), 3, 'step 3: door open but A never used night during this step -> not complete');
+    mkK = tp_.mark();
+    tp_.send({ t: 'interact' });
+    const aoT = await tp_.waitFrame('toast', null, 2000, mkK);
+    eq(aoT.text, story.toasts ? story.toasts.already_open : 'toasts.already_open', 'already_open on solved tutorial keypad');
+    // night mode: digits 5,2,9 as glyph_digit tg1..tg3
+    th.send({ t: 'setMode', mode: 'night' });
+    const nightFrame = await until(() => th.last.ph.mode === 'night' && th.last.ph.entities.some((e) => e.kind === 'glyph_digit') && th.last.ph, 2000, 'night frame');
+    const tg = nightFrame.entities.filter((e) => e.kind === 'glyph_digit');
+    eq(tg.map((g) => g.id).sort().join(), 'tg1,tg2,tg3', 'night training: glyph_digit tg1..tg3');
+    eq(['tg1', 'tg2', 'tg3'].map((id) => tg.find((g) => g.id === id).digit).join(''), String(tcfg.code), 'tg1..tg3 digits spell the tutorial code');
+    ok(!nightFrame.entities.some((e) => e.kind === 'glyph_eye' || e.kind === 'glyph_mark'), 'night training: no eyes / glyph_mark');
+    ok(nightFrame.entities.some((e) => e.kind === 'player'), 'night training: player visible');
+    await waitStep(T, 4, 'step 3 -> 4');
+
+    // ---- step 4 tape
+    sameStory(tp_.last.pc.tut.title, TUT_FB_STORY(4, 'title'), 'pc.tut.title step 4');
+    await sleep(300);
+    eq(th.last.ph.mode, 'night', 'phone still in night mode during step 4');
+    eq(tStep(T), 4, 'step 4: night mode (even if left on) does not complete the tape step');
+    th.send({ t: 'setMode', mode: 'tape' });
+    const tapeFrame = await until(() => th.last.ph.mode === 'tape' && th.last.ph, 2000, 'tape frame');
+    ok(tapeFrame.entities.length > 0 && tapeFrame.entities.every((e) => e.kind === 'tape_box' || e.kind === 'tape_text'), 'tape mode training: only tape entities');
+    ok(tapeFrame.entities.some((e) => e.kind === 'tape_text' && e.id === 'tp_text' && e.text === tcfg.tape[0].text), 'tape layer shows tp_text');
+    ok(tapeFrame.entities.some((e) => e.kind === 'tape_box' && e.id === 'tp_box'), 'tape layer shows tp_box');
+    await waitStep(T, 5, 'step 4 -> 5');
+    th.send({ t: 'setMode', mode: 'normal' });
+
+    // ---- step 5 exit
+    sameStory(tp_.last.pc.tut.title, TUT_FB_STORY(5, 'title'), 'pc.tut.title step 5');
+    sameStory(tp_.last.pc.tut.help, TUT_FB_STORY(5, 'b'), 'pc.tut.help step 5');
+    sameStory(th.last.ph.tut.help, TUT_FB_STORY(5, 'a'), 'ph.tut.help step 5');
+    await sleep(250);
+    eq(tStep(T), 5, 'step 5: B not yet in z_t_exit');
+    const mkEndP = tp_.mark();
+    const mkEndA = th.mark();
+    await walkFor(T, 700, 1, 0, 0);
+    await until(() => tp_.last.pc.cutscene && tp_.last.pc.cutscene.id === 'tut_end', 3000, 'tut_end cutscene');
+    eq(tp_.last.pc.phase, 'ch0', 'phase still ch0 during tut_end');
+    eq(tp_.last.pc.tut, null, 'pc.tut null during tut_end');
+    eq(th.last.ph.tut, null, 'ph.tut null during tut_end');
+    ok(tp_.last.pc.cutscene.lines.length >= 1, 'tut_end has lines');
+    if (story.tut_end) eq(JSON.stringify(tp_.last.pc.cutscene.lines), JSON.stringify(story.tut_end.map((l) => ({ who: l.who || '', text: l.text }))), 'tut_end lines from story');
+    await th.waitFrame('cutscene', (m) => m.active === true, 2000, mkEndA);
+    eq(tp_.since(mkEndP, 'toast', (m) => m.text === ok0.text).length >= 1, true, 'tut_ok toast for the final step');
+    const bxPos = tp_.last.pc.player.x;
+    tp_.send({ t: 'input', mx: -1, my: 0, aim: 0 });
+    await sleep(150);
+    eq(tp_.last.pc.player.x, bxPos, 'B locked during tut_end');
+    tp_.send({ t: 'input', mx: 0, my: 0, aim: 0 });
+    tp_.send({ t: 'cutsceneDone' });
+    await until(() => tp_.last.pc.phase === 'prologue' && tp_.last.pc.scene === 'lobby' && tp_.last.pc.cutscene && tp_.last.pc.cutscene.id === 'intro', 3000, 'tut_end -> prologue + intro');
+    const lscene = await tp_.waitFrame('scene', (m) => m.id === 'lobby', 2000, mkEndP);
+    eq(lscene.shutters[0].id, 'S1', 'prologue scene after tutorial');
+    eq(tp_.last.pc.tut, null, 'pc.tut null in prologue');
+    await until(() => th.last.ph.phase === 'prologue' && th.last.ph.scene === 'lobby', 2000, 'phone in prologue');
+    eq(th.last.ph.tut, null, 'ph.tut null in prologue');
+    eq(tp_.last.pc.player.x, 120, 'prologue start x after tutorial');
+    eq(tp_.last.pc.objective, story.objectives ? story.objectives.lobby_b : 'objectives.lobby_b', 'objective lobby_b after tutorial');
+    eq(tp_.last.pc.shutters.find((x) => x.id === 'S1').open, false, 'S1 closed after tutorial (fresh scene state)');
+    // prologue puzzle still works after the tutorial (code 358)
+    await tTp(T, 800, 310);
+    tp_.send({ t: 'cutsceneDone' });
+    await until(() => tp_.last.pc.cutscene === null, 2000, 'intro done');
+    await until(() => tp_.last.pc.nearby && tp_.last.pc.nearby.id === 'keypad_sec', 2000, 'nearby keypad_sec after tutorial');
+    tp_.send({ t: 'interact' });
+    await until(() => tp_.last.pc.overlay && tp_.last.pc.overlay.type === 'keypad', 2000, 'prologue keypad');
+    tp_.send({ t: 'submitCode', id: 'keypad_sec', code: String(tcfg.code) });
+    await sleep(150);
+    eq(tp_.last.pc.doors.find((d) => d.id === 'D_SEC').open, false, 'tutorial code does not open the prologue door');
+    tp_.send({ t: 'submitCode', id: 'keypad_sec', code: '358' });
+    await until(() => tp_.last.pc.doors.find((d) => d.id === 'D_SEC').open === true, 2000, 'prologue code still works after tutorial');
+    th.send({ t: 'tutEv', ev: 'enlarge' }); // ignored after ch0
+    await sleep(100);
+    eq(th.last.ph.tut, null, 'tutEv after ch0 ignored');
+
+    // ---- information hiding during the whole tutorial run
+    const tPcFrames = tp_.frames.filter((f) => f.t !== 'welcome');
+    const tPhFrames = th.frames;
+    const ch0Pc = tPcFrames.filter((f) => (f.t === 'pc' && f.phase === 'ch0') || (f.t === 'scene' && f.id === 'training'));
+    const ch0Ph = tPhFrames.filter((f) => (f.t === 'ph' && f.phase === 'ch0') || (f.t === 'phscene' && f.id === 'training'));
+    ok(ch0Pc.length > 50 && ch0Ph.length > 50, `scanned many ch0 frames (pc ${ch0Pc.length}, phone ${ch0Ph.length})`);
+    const pcAll = allStrings(tPcFrames);
+    const phAll = allStrings(tPhFrames);
+    const aTexts = new Set();
+    const bTexts = new Set();
+    for (const f of tPhFrames) if (f.t === 'ph' && f.tut) aTexts.add(f.tut.help);
+    for (const f of tPcFrames) if (f.t === 'pc' && f.tut) bTexts.add(f.tut.help);
+    for (let i = 0; i < 6; i++) {
+      if (TUT_FB_STORY(i, 'a')) aTexts.add(TUT_FB_STORY(i, 'a'));
+      if (TUT_FB_STORY(i, 'b')) bTexts.add(TUT_FB_STORY(i, 'b'));
+    }
+    ok(aTexts.size >= 6 && bTexts.size >= 6, `collected the instruction texts of all steps (A ${aTexts.size}, B ${bTexts.size})`);
+    for (const a of aTexts) ok(!pcAll.some((s2) => s2.includes(a)), `PC never receives phone instruction "${a.slice(0, 14)}…"`);
+    for (const b of bTexts) ok(!phAll.some((s2) => s2.includes(b)), `phone never receives PC instruction "${b.slice(0, 14)}…"`);
+    for (const bad of ['glyph_digit', 'tg1', 'tg2', 'tg3', '529', 'glyph_', 'tape_', 'plaque', 'shadow', 'tp_text', 'tp_box']) {
+      ok(!pcAll.some((s2) => s2.includes(bad)), `ch0: no PC frame string contains "${bad}"`);
+    }
+    for (const k of ['digit', 'glyphs', 'entities', 'code', 'codes']) ok(!hasKey(tPcFrames, k), `ch0: no PC frame has key "${k}"`);
+    ok(!tPcFrames.some((f) => ['ph', 'phscene', 'special', 'vibrate', 'cutscene'].includes(f.t)), 'ch0: PC never receives phone-only frame types');
+    ok(guideText && !phAll.some((s2) => s2.includes(guideText)), 'ch0: phone never receives the n_guide text');
+    for (const bad of ['keypad', 'n_guide', '529', 'inspect', 'overlay', 'codeResult', 'interactables']) {
+      ok(!phAll.some((s2) => s2.includes(bad)), `ch0: no phone frame string contains "${bad}"`);
+    }
+    ok(!tPhFrames.some((f) => f.t === 'pc' || f.t === 'scene' || f.t === 'codeResult'), 'ch0: phone never receives PC-only frame types');
+    ok(!tPhFrames.some((f) => f.t === 'ph' && f.scene === 'training' && f.mode !== 'night' && f.entities.some((e) => /^glyph_/.test(e.kind))), 'ch0: glyph_* only in night mode');
+    ok(tPhFrames.some((f) => f.t === 'ph' && f.scene === 'training' && f.mode === 'night' && f.entities.some((e) => e.kind === 'glyph_digit')), 'ch0: night frames carry glyph_digit');
+    ok(!tPhFrames.some((f) => f.t === 'ph' && f.mode === 'tape' && f.entities.some((e) => !/^tape_/.test(e.kind))), 'ch0: tape frames only tape entities');
+    ok(!tPhFrames.some((f) => f.t === 'ph' && f.phase === 'ch0' && f.mode === 'normal' && f.entities.some((e) => e.kind !== 'player')), 'ch0: normal-mode phone frames contain only the player');
+  }
+
+  // ---- step 0 negatives: aim only / distance only
+  section('chapter 0: step 0 negatives');
+  {
+    const R = await newRoom();
+    await endIntro(R);
+    R.ph.send({ t: 'tutEv', ev: 'enlarge' });
+    await sweepAim(R, 0, 0); // aims a lot, stands still
+    await sleep(250);
+    eq(tStep(R), 0, 'step 0: enlarge + aim but no walking -> not complete');
+    await walkFor(R, 1300, 1, 0, -0.5); // walks, aim constant
+    await waitStep(R, 1, 'step 0 completes once walking is added');
+    const R2 = await newRoom();
+    await endIntro(R2);
+    R2.ph.send({ t: 'tutEv', ev: 'enlarge' });
+    await walkFor(R2, 1300, 1, 0, 0);
+    await sleep(250);
+    ok(R2.pc.last.pc.player.x - tcfg.start[0] > tcfg.tut.moveDist, 'R2 walked far enough');
+    eq(tStep(R2), 0, 'step 0: enlarge + walking but no aim change -> not complete');
+    await tTp(R2, 120, 320);
+    await sweepAim(R2, 0, 0);
+    await waitStep(R2, 1, 'step 0 completes once aiming is added');
+    // short walks accumulate (cumulative distance), only real displacement counts
+    const R3 = await newRoom();
+    await endIntro(R3);
+    R3.ph.send({ t: 'tutEv', ev: 'enlarge' });
+    await sweepAim(R3, 0, 0);
+    await walkFor(R3, 450, 1, 0, 0); // ~76 px
+    await sleep(150);
+    eq(tStep(R3), 0, 'step 0: 76 px is below moveDist');
+    await walkFor(R3, 450, -1, 0, 0); // another ~76 px back (cumulative, not net)
+    await sleep(100);
+    await walkFor(R3, 300, 1, 0, 0);
+    await waitStep(R3, 1, 'cumulative walking distance counts (not net displacement)');
+    // walls: pushing against a wall does not accumulate distance
+    const R4 = await newRoom();
+    await endIntro(R4);
+    R4.ph.send({ t: 'tutEv', ev: 'enlarge' });
+    await sweepAim(R4, 0, 0);
+    await walkFor(R4, 600, -1, 0, 0); // x from 120 to the left wall (~38): free distance ~82
+    await walkFor(R4, 1500, -1, 0, 0); // stuck at the wall
+    await sleep(200);
+    ok(R4.pc.last.pc.player.x < 45, 'R4 is pushed against the wall');
+    eq(tStep(R4), 0, 'step 0: bumping into a wall adds no distance');
+  }
+
+  // ---- step order is strict: a later step's condition done early does not skip steps
+  section('chapter 0: strict order / A-only events');
+  {
+    const R = await newRoom();
+    await endIntro(R);
+    // A does things belonging to later steps while step 0 is current
+    R.ph.send({ t: 'ctl', id: 'BC' });
+    R.ph.send({ t: 'setMode', mode: 'tape' });
+    R.ph.send({ t: 'setMode', mode: 'night' });
+    R.pc.send({ t: 'dev', cmd: 'teleport', x: 240, y: 150 });
+    await sleep(250);
+    R.pc.send({ t: 'interact' });
+    await sleep(250);
+    eq(tStep(R), 0, 'out-of-order actions do not advance step 0');
+    // finish step 0, A-events recorded earlier must not count for steps 1 / 4
+    R.pc.send({ t: 'closeOverlay' });
+    await tTp(R, 60, 200);
+    R.ph.send({ t: 'tutEv', ev: 'enlarge' });
+    await sweepAim(R, 0, 0);
+    await walkFor(R, 1300, 1, 0, 0);
+    await waitStep(R, 1);
+    await sleep(300);
+    eq(tStep(R), 1, 'step 1: broadcast / interact done during step 0 do not count');
+    R.pc.send({ t: 'dev', cmd: 'teleport', x: 240, y: 150 });
+    await until(() => R.pc.last.pc.nearby && R.pc.last.pc.nearby.id === 'n_guide', 2000, 'nearby n_guide (R)');
+    R.pc.send({ t: 'interact' });
+    await sleep(250);
+    eq(tStep(R), 1, 'step 1: guide read without a BC press in this step -> not complete');
+    R.ph.send({ t: 'ctl', id: 'BC' });
+    await waitStep(R, 2, 'step 1 completes: guide read + BC (order independent)');
+    // reverse order variants for step 3: night first, then keypad
+    R.pc.send({ t: 'closeOverlay' });
+    R.ph.send({ t: 'ctl', id: 'S_T' });
+    await tTp(R, 500, 320);
+    await waitStep(R, 3, 'step 2 -> 3');
+    R.ph.send({ t: 'setMode', mode: 'normal' });
+    R.ph.send({ t: 'setMode', mode: 'night' });
+    await until(() => R.ph.last.ph.mode === 'night', 2000, 'night (R)');
+    await sleep(250);
+    eq(tStep(R), 3, 'step 3: night mode alone (door still locked) -> not complete');
+    await tTp(R, 820, 310);
+    await until(() => R.pc.last.pc.nearby && R.pc.last.pc.nearby.id === 'keypad_tut', 2000, 'nearby keypad_tut (R)');
+    R.pc.send({ t: 'interact' });
+    await until(() => R.pc.last.pc.overlay && R.pc.last.pc.overlay.type === 'keypad', 2000, 'tut keypad (R)');
+    R.pc.send({ t: 'submitCode', id: 'keypad_tut', code: '529' });
+    await waitStep(R, 4, 'step 3 completes: night first, then keypad');
+    // tape: A is in night mode; going tape completes step 4; step 5 then needs B in z_t_exit (D_T open)
+    R.ph.send({ t: 'setMode', mode: 'tape' });
+    await waitStep(R, 5, 'step 4 -> 5');
+    await tTp(R, 912, 310);
+    await until(() => R.pc.last.pc.cutscene && R.pc.last.pc.cutscene.id === 'tut_end', 3000, 'tut_end via teleport into z_t_exit');
+    // phone cannot end the cutscene / skip
+    R.ph.send({ t: 'cutsceneDone' });
+    R.ph.send({ t: 'skipTutorial' });
+    await sleep(150);
+    eq(R.pc.last.pc.cutscene && R.pc.last.pc.cutscene.id, 'tut_end', 'phone cannot end the tut_end cutscene');
+    // the 2.5 s cutscene auto-timeout also leads on to the prologue
+    await until(() => R.pc.last.pc.phase === 'prologue' && R.pc.last.pc.cutscene && R.pc.last.pc.cutscene.id === 'intro', 5000, 'tut_end auto-timeout -> prologue');
+  }
+
+  // ---- skipTutorial paths
+  section('chapter 0: skipTutorial paths');
+  {
+    // start flag
+    const R = await newRoom({ noStart: true });
+    R.pc.send({ t: 'start', skipTutorial: true });
+    await until(() => R.pc.last.pc && R.pc.last.pc.phase === 'prologue' && R.pc.last.pc.cutscene && R.pc.last.pc.cutscene.id === 'intro', 3000, 'start with skipTutorial -> prologue/intro');
+    eq(R.pc.last.pc.scene, 'lobby', 'start skipTutorial: scene lobby');
+    eq(R.pc.count('scene', (m) => m.id === 'training'), 0, 'start skipTutorial: training scene never sent');
+    eq(R.pc.last.pc.tut, null, 'start skipTutorial: pc.tut null');
+    // non-boolean flag does not skip
+    const R0 = await newRoom({ noStart: true });
+    R0.pc.send({ t: 'start', skipTutorial: 'yes' });
+    await until(() => R0.pc.last.pc && R0.pc.last.pc.phase === 'ch0', 3000, 'truthy-but-not-true flag still starts the tutorial');
+    ok(true, 'skipTutorial must be exactly true');
+
+    // PC message during tut_intro (cutscene) jumps to the prologue
+    const R1 = await newRoom();
+    eq(R1.pc.last.pc.cutscene.id, 'tut_intro', 'R1 in tut_intro');
+    R1.ph.send({ t: 'skipTutorial' }); // phone cannot skip
+    R1.ph.send({ t: 'dev', cmd: 'noop' });
+    await sleep(200);
+    eq(R1.pc.last.pc.phase, 'ch0', 'phone skipTutorial message ignored');
+    const mkSk = R1.ph.mark();
+    R1.pc.send({ t: 'skipTutorial' });
+    await until(() => R1.pc.last.pc.phase === 'prologue' && R1.pc.last.pc.scene === 'lobby' && R1.pc.last.pc.cutscene && R1.pc.last.pc.cutscene.id === 'intro', 3000, 'PC skipTutorial -> prologue + intro');
+    await until(() => R1.ph.last.ph.phase === 'prologue' && R1.ph.last.ph.scene === 'lobby' && R1.ph.last.ph.tut === null, 2000, 'phone follows skip');
+    await R1.ph.waitFrame('phscene', (m) => m.id === 'lobby', 2000, mkSk);
+    eq(R1.ph.last.cutscene.active, true, 'phone sees the intro cutscene after skipping');
+    eq(R1.pc.last.pc.objective, story.objectives ? story.objectives.lobby_b : 'objectives.lobby_b', 'objective lobby_b after skip');
+    R1.pc.send({ t: 'skipTutorial' }); // now outside ch0: ignored
+    await sleep(150);
+    eq(R1.pc.last.pc.phase, 'prologue', 'skipTutorial ignored in prologue');
+    eq(R1.pc.last.pc.cutscene && R1.pc.last.pc.cutscene.id, 'intro', 'intro cutscene still running (skip did not restart it)');
+    R1.pc.send({ t: 'dev', cmd: 'skipTutorial' });
+    await sleep(150);
+    eq(R1.pc.last.pc.phase, 'prologue', 'dev skipTutorial outside ch0 ignored');
+
+    // PC message mid-tutorial (free play) + a prologue that really works afterwards
+    const R2 = await newRoom();
+    await endIntro(R2);
+    await walkFor(R2, 400, 1, 0, 0);
+    R2.pc.send({ t: 'skipTutorial' });
+    await until(() => R2.pc.last.pc.phase === 'prologue' && R2.pc.last.pc.cutscene && R2.pc.last.pc.cutscene.id === 'intro', 3000, 'mid-tutorial skip');
+    eq(R2.pc.last.pc.player.x, 120, 'prologue start position after mid-tutorial skip');
+    eq(R2.pc.last.pc.shutters[0].id, 'S1', 'prologue shutters after skip');
+
+    // PC message during tut_end cutscene
+    // dev command from the phone
+    const R3 = await newRoom();
+    R3.ph.send({ t: 'dev', cmd: 'skipTutorial' });
+    await until(() => R3.pc.last.pc.phase === 'prologue' && R3.pc.last.pc.cutscene && R3.pc.last.pc.cutscene.id === 'intro', 3000, 'dev skipTutorial from the phone');
+    // dev skipToCh1 inside ch0 clears the tutorial state
+    const R4 = await newRoom();
+    R4.pc.send({ t: 'dev', cmd: 'skipToCh1' });
+    await until(() => R4.pc.last.pc.phase === 'ch1' && R4.pc.last.pc.scene === 'carpark' && R4.pc.last.pc.tut === null && R4.ph.last.ph.tut === null, 3000, 'dev skipToCh1 from ch0');
+    // dev reset is unchanged: straight to the prologue
+    const R5 = await newRoom();
+    R5.pc.send({ t: 'dev', cmd: 'reset' });
+    await until(() => R5.pc.last.pc.phase === 'prologue' && R5.pc.last.pc.cutscene && R5.pc.last.pc.cutscene.id === 'intro', 3000, 'dev reset -> prologue (unchanged)');
+  }
+
+  // ---- reconnect during ch0
+  section('chapter 0: reconnect');
+  {
+    const R = await newRoom();
+    await endIntro(R);
+    R.ph.send({ t: 'tutEv', ev: 'enlarge' });
+    await sweepAim(R, 0, 0);
+    await walkFor(R, 1300, 1, 0, 0);
+    await waitStep(R, 1);
+    R.ph.close();
+    await until(() => R.pc.last.lobby.phone === false, 2000, 'phone gone');
+    const ph2 = await mk('phone');
+    ph2.send({ t: 'hello', role: 'phone', room: R.room });
+    await ph2.waitFrame('welcome', null, 2000, 0);
+    const rps = await ph2.waitFrame('phscene', null, 2000, 0);
+    eq(rps.id, 'training', 'phone reconnect in ch0 gets the training phscene');
+    const rph = await ph2.waitFrame('ph', (m) => m.phase === 'ch0', 2000, 0);
+    eq(rph.scene, 'training', 'phone reconnect ph scene training');
+    ok(rph.tut && rph.tut.step === 1, 'phone reconnect: ph.tut step 1 restored');
+    eq(rph.objective, rph.tut.help, 'phone reconnect: objective == help');
+    R.pc.close();
+    await until(() => ph2.last.lobby.pc === false, 2000, 'pc gone');
+    const pc2x = await mk('pc');
+    pc2x.send({ t: 'hello', role: 'pc', room: R.room });
+    await pc2x.waitFrame('welcome', null, 2000, 0);
+    const rsc = await pc2x.waitFrame('scene', null, 2000, 0);
+    eq(rsc.id, 'training', 'PC reconnect in ch0 gets the training scene');
+    const rpc = await pc2x.waitFrame('pc', (m) => m.phase === 'ch0', 2000, 0);
+    ok(rpc.tut && rpc.tut.step === 1 && rpc.tut.total === 6, 'PC reconnect: pc.tut step 1 restored');
+    ok(rpc.player.x > 120, 'PC reconnect keeps B position');
+    // game continues with the reconnected clients
+    ph2.send({ t: 'ctl', id: 'BC' });
+    pc2x.send({ t: 'dev', cmd: 'teleport', x: 240, y: 150 });
+    await until(() => pc2x.last.pc.nearby && pc2x.last.pc.nearby.id === 'n_guide', 2000, 'nearby n_guide after reconnect');
+    pc2x.send({ t: 'interact' });
+    await until(() => pc2x.last.pc.tut && pc2x.last.pc.tut.step === 2 && ph2.last.ph.tut && ph2.last.ph.tut.step === 2, 3000, 'step 1 -> 2 after reconnect');
+  }
+
   // ------------------------------------------------------------ non-dev room, cutscene auto-timeout
   section('non-dev room + cutscene auto-timeout');
   delete process.env.DEV;
@@ -982,7 +1523,12 @@ async function main() {
   await phN2.waitFrame('welcome', null, 2000, 0);
   await pcN.waitFrame('lobby', (m) => m.canStart, 2000, 0);
   pcN.send({ t: 'start' });
-  await until(() => pcN.last.pc && pcN.last.pc.cutscene && pcN.last.pc.cutscene.id === 'intro', 2000, 'non-dev intro');
+  await until(() => pcN.last.pc && pcN.last.pc.phase === 'ch0' && pcN.last.pc.cutscene && pcN.last.pc.cutscene.id === 'tut_intro', 2000, 'non-dev tut_intro');
+  pcN.send({ t: 'dev', cmd: 'skipTutorial' }); // dev command ignored in a non-dev room
+  await sleep(200);
+  eq(pcN.last.pc.phase, 'ch0', 'dev skipTutorial ignored in non-dev room');
+  pcN.send({ t: 'skipTutorial' }); // the PC message is not dev-gated
+  await until(() => pcN.last.pc && pcN.last.pc.phase === 'prologue' && pcN.last.pc.cutscene && pcN.last.pc.cutscene.id === 'intro', 2000, 'non-dev intro');
   pcN.send({ t: 'dev', cmd: 'skipToCh1' });
   pcN.send({ t: 'dev', cmd: 'skipToCh2' });
   pcN.send({ t: 'dev', cmd: 'giveKeys' });

@@ -57,7 +57,7 @@ function S(story, p, fb) {
   if (typeof v === 'string' && v.length) return v;
   return fb === undefined ? p : fb;
 }
-function lines(story, p) {
+function lines(story, p, fbLines) {
   const v = getPath(story, p);
   if (Array.isArray(v) && v.length) {
     return v.map((l) =>
@@ -66,6 +66,7 @@ function lines(story, p) {
         : { who: '', text: String(l) }
     );
   }
+  if (fbLines) return fbLines.map((l) => ({ who: l[0], text: l[1] }));
   return [{ who: '', text: p }];
 }
 
@@ -111,12 +112,33 @@ const FB = {
   lock_need_keys: '還需要更多鑰匙（{have}/{need}）。',
   jumpscare1: '門後有一張臉。',
   tell_b_told: '手機那邊的人告訴你：你的背後有一個發光的符號。',
+  tut_ok: '步驟完成。',
 };
 const FB_TPL = {
   doll_label: '{n} 號公仔',
   doll_title: '{n} 號公仔',
   doll_key: '公仔的懷裡藏著一把鑰匙。你把它拿走了。',
   doll_empty: '公仔的懷裡什麼也沒有。',
+};
+const TUT_TOTAL = 6;
+const FB_TUT_STEPS = [
+  { title: '基本操作', a: '點擊任一個鏡頭畫面，將它放大或縮小。', b: '用移動鍵走一段路，並轉動滑鼠，讓手電筒照向四周。' },
+  { title: '互動與廣播', a: '按下「廣播測試」按鈕一次。', b: '走近操作說明板，按互動鍵閱讀上面的內容。' },
+  { title: '鐵閘', a: '按下「鐵閘」控制，把鐵閘打開。', b: '等同伴打開鐵閘，然後走進鐵閘後面的區域。' },
+  { title: '夜視', a: '切換到夜視模式，讀出牆上發光的三個數字並告訴同伴。', b: '走到門旁的鎖前，輸入同伴讀出的三位數密碼。' },
+  { title: '錄影帶', a: '切換到錄影帶模式，看看舊錄影裡有什麼，並告訴同伴。', b: '等待同伴回報錄影帶畫面中的內容。' },
+  { title: '出口', a: '看著同伴走出教學區的大門。', b: '走出已經打開的大門，離開訓練區。' },
+];
+const FB_TUT_INTRO = [
+  ['', '這是一段培訓。在正式開始之前，請先熟悉操作。'],
+  ['', '本遊戲沒有語音功能，請兩位玩家用電話或通話軟體保持交談。'],
+];
+const FB_TUT_END = [
+  ['', '培訓完成。現在，開始今天的工作。'],
+];
+const FB_NOTE_GUIDE = {
+  title: '操作說明板',
+  text: '移動鍵：走動。滑鼠：決定手電筒的方向。互動鍵：調查或使用眼前的東西。Tab：跳過教學。你的同伴看得到監控畫面，請用通話和他溝通。',
 };
 const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000;
 const MODES = ['normal', 'night', 'tape'];
@@ -192,6 +214,7 @@ class Room {
     this.nearby = null;
     this.choices = {};
     this.tellOn = false;
+    this.tut = null;
     this.resetCh2();
   }
 
@@ -337,19 +360,138 @@ class Room {
 
   // -------------------------------------------------- flow
 
-  startGame() {
+  startGame(skipTutorial) {
     this.story = loadStory();
     const dev = this.dev;
     this.resetGame();
     this.dev = dev;
-    this.phase = 'prologue';
-    this.enterScene('lobby');
-    this.startCutscene('intro');
+    if (skipTutorial) {
+      this.startPrologue();
+    } else {
+      this.phase = 'ch0';
+      this.enterScene('training');
+      this.tutInit();
+      this.startCutscene('tut_intro');
+    }
     this.sendLobby();
     this.pushState();
   }
 
+  startPrologue() {
+    this.tut = null;
+    this.phase = 'prologue';
+    this.enterScene('lobby');
+    this.startCutscene('intro');
+  }
+
+  // ---- chapter 0 (tutorial)
+
+  tutInit() {
+    this.tut = {
+      step: 0,
+      dist: 0,
+      aimAcc: 0,
+      lastAim: this.player.aim,
+      enlarged: false,
+      guide: false,
+      bc: false,
+      used: {},
+      finished: false,
+    };
+  }
+
+  tutActive() {
+    return this.phase === 'ch0' && !!this.tut && !this.tut.finished;
+  }
+
+  tutCfg() {
+    return world.scenes.training.tut;
+  }
+
+  skipTutorial() {
+    if (this.phase !== 'ch0') return;
+    this.timers = [];
+    this.busy = false;
+    if (this.cutscene) {
+      this.cutscene = null;
+      send(this.phone, { t: 'cutscene', active: false });
+    }
+    this.startPrologue();
+    this.pushState();
+  }
+
+  tutText(side) {
+    const t = this.tut;
+    const i = Math.max(0, Math.min(TUT_TOTAL - 1, t ? (t.finished ? TUT_TOTAL - 1 : t.step) : 0));
+    return {
+      i,
+      title: this.S(`tut.steps.${i}.title`, FB_TUT_STEPS[i].title),
+      help: this.S(`tut.steps.${i}.${side}`, FB_TUT_STEPS[i][side]),
+    };
+  }
+
+  tutMsg(side) {
+    if (!this.tutActive()) return null;
+    const x = this.tutText(side);
+    return { step: x.i, total: TUT_TOTAL, title: x.title, help: x.help };
+  }
+
+  checkTut() {
+    if (!this.tutActive() || this.cutscene || this.busy) return;
+    const t = this.tut;
+    const cfg = this.tutCfg();
+    let done = false;
+    switch (t.step) {
+      case 0:
+        done = t.dist >= cfg.moveDist && t.aimAcc >= cfg.aimRad && t.enlarged;
+        break;
+      case 1:
+        done = t.guide && t.bc;
+        break;
+      case 2:
+        done = !!this.sh.S_T && this.zoneHit('z_t2');
+        break;
+      case 3:
+        done = !!this.dr.D_T && !!t.used.night;
+        break;
+      case 4:
+        done = !!t.used.tape;
+        break;
+      case 5:
+        done = !!this.dr.D_T && this.zoneHit('z_t_exit');
+        break;
+      default:
+        break;
+    }
+    if (done) this.tutAdvance();
+  }
+
+  tutAdvance() {
+    const t = this.tut;
+    t.step += 1;
+    t.used = {};
+    t.guide = false;
+    t.bc = false;
+    this.toastPc('tut_ok');
+    send(this.phone, { t: 'toast', text: this.toastText('tut_ok') });
+    if (t.step >= TUT_TOTAL) {
+      t.finished = true;
+      this.input = { mx: 0, my: 0 };
+      this.startCutscene('tut_end');
+      return;
+    }
+    if (t.step === 1) this.bcLast = 0;
+    this.pushState();
+  }
+
+  onTutEv(msg) {
+    if (!this.tutActive() || msg.ev !== 'enlarge') return;
+    if (this.tut.step === 0) this.tut.enlarged = true;
+    this.checkTut();
+  }
+
   startCarpark(withIntro) {
+    this.tut = null;
     this.phase = 'ch1';
     this.enterScene('carpark');
     this.lights = true;
@@ -359,6 +501,7 @@ class Room {
   }
 
   startMall(withIntro) {
+    this.tut = null;
     this.phase = 'ch2';
     this.enterScene('mall');
     this.lights = true;
@@ -374,6 +517,12 @@ class Room {
     switch (id) {
       case 'intro':
         ls = lines(this.story, 'intro');
+        break;
+      case 'tut_intro':
+        ls = lines(this.story, 'tut_intro', FB_TUT_INTRO);
+        break;
+      case 'tut_end':
+        ls = lines(this.story, 'tut_end', FB_TUT_END);
         break;
       case 'title':
         ls = lines(this.story, 'title_lines');
@@ -404,6 +553,10 @@ class Room {
     this.cutscene = null;
     send(this.phone, { t: 'cutscene', active: false });
     switch (cs.id) {
+      case 'tut_end':
+        this.startPrologue();
+        this.pushState();
+        return;
       case 'title':
         this.startCarpark(true);
         return;
@@ -486,6 +639,7 @@ class Room {
     const locked = !!this.cutscene || this.busy;
     if (!locked) this.move(dt);
     this.updateZones();
+    this.checkTut();
     this.updateDolls(now);
     this.latchTell();
     this.nearby = !this.cutscene ? this.findNearby() : null;
@@ -593,10 +747,13 @@ class Room {
     const sc = this.sc();
     const r = world.player.radius;
     const p = this.player;
+    const ox = p.x;
+    const oy = p.y;
     const nx = Math.max(r, Math.min(sc.w - r, p.x + vx * step));
     if (!this.collides(nx, p.y, rects) || this.collides(p.x, p.y, rects)) p.x = nx;
     const ny = Math.max(r, Math.min(sc.h - r, p.y + vy * step));
     if (!this.collides(p.x, ny, rects) || this.collides(p.x, p.y, rects)) p.y = ny;
+    if (this.tutActive() && this.tut.step === 0) this.tut.dist += Math.hypot(p.x - ox, p.y - oy);
   }
 
   zoneHit(id) {
@@ -682,8 +839,10 @@ class Room {
     if (role === 'pc') {
       switch (t) {
         case 'start':
-          if (this.pc && this.phone && this.phase === 'lobby') this.startGame();
+          if (this.pc && this.phone && this.phase === 'lobby') this.startGame(msg.skipTutorial === true);
           return;
+        case 'skipTutorial':
+          return this.skipTutorial();
         case 'input':
           return this.onInput(msg);
         case 'interact':
@@ -707,6 +866,7 @@ class Room {
         case 'setMode':
           if (MODES.includes(msg.mode) && this.mode !== msg.mode) {
             this.mode = msg.mode;
+            if (this.tutActive()) this.tut.used[msg.mode] = true;
             this.latchTell();
             this.pushState();
           }
@@ -717,6 +877,8 @@ class Room {
           return this.onChoice(msg);
         case 'watch':
           return this.onWatch(msg);
+        case 'tutEv':
+          return this.onTutEv(msg);
         default:
           return;
       }
@@ -732,6 +894,13 @@ class Room {
     const c = (v) => Math.max(-1, Math.min(1, num(v, 0)));
     this.input = { mx: c(msg.mx), my: c(msg.my) };
     this.player.aim = num(msg.aim, this.player.aim);
+    if (this.tutActive()) {
+      const t = this.tut;
+      if (t.step === 0 && !this.cutscene && !this.busy) {
+        t.aimAcc += Math.abs(Math.atan2(Math.sin(this.player.aim - t.lastAim), Math.cos(this.player.aim - t.lastAim)));
+      }
+      t.lastAim = this.player.aim;
+    }
   }
 
   onInteract() {
@@ -739,11 +908,13 @@ class Room {
     const it = this.findNearby();
     if (!it) return;
     if (it.kind === 'note') {
+      const fbn = it.id === 'n_guide' ? FB_NOTE_GUIDE : null;
       this.overlay = {
         type: 'inspect',
-        title: this.S('notes.' + it.id + '.title', it.label),
-        text: this.S('notes.' + it.id + '.text'),
+        title: this.S('notes.' + it.id + '.title', fbn ? fbn.title : it.label),
+        text: this.S('notes.' + it.id + '.text', fbn ? fbn.text : undefined),
       };
+      if (it.id === 'n_guide' && this.tutActive() && this.tut.step === 1) this.tut.guide = true;
     } else if (it.kind === 'plate') {
       const car = world.scenes.carpark.cars.find((c) => c.id === it.id);
       if (!car) return;
@@ -811,7 +982,7 @@ class Room {
     const id = typeof msg.id === 'string' ? msg.id : this.overlay && this.overlay.id;
     const it = id && this.sc().interactables.find((i) => i.id === id && i.kind === 'keypad');
     if (!it) return;
-    const expect = this.scene === 'lobby' ? CODES.lobby : CODES.carpark;
+    const expect = this.scene === 'lobby' ? CODES.lobby : this.scene === 'training' ? String(world.scenes.training.code) : CODES.carpark;
     const code = typeof msg.code === 'string' || typeof msg.code === 'number' ? String(msg.code) : '';
     const ok = !this.dr[it.door] && code.length === it.len && code === expect;
     send(this.pc, { t: 'codeResult', id: it.id, ok });
@@ -850,8 +1021,10 @@ class Room {
       if (now - this.bcLast < BC_COOLDOWN_MS) return;
       this.bcLast = now;
       this.broadcast(0, this.S('broadcast_test'), 3000);
+      if (this.tutActive() && this.tut.step === 1) this.tut.bc = true;
     }
     this.pushState();
+    this.checkTut();
   }
 
   onChoice(msg) {
@@ -880,6 +1053,7 @@ class Room {
         }
         this.bc1Done = true;
         this.ending = false;
+        this.tut = null;
         this.startCarpark(false);
         break;
       }
@@ -892,9 +1066,13 @@ class Room {
         }
         this.bc1Done = true;
         this.ending = false;
+        this.tut = null;
         this.startMall(false);
         break;
       }
+      case 'skipTutorial':
+        this.skipTutorial();
+        break;
       case 'giveKeys':
         if (!this.ch2Active()) return;
         this.keys = dollCfg().keysNeeded;
@@ -906,7 +1084,7 @@ class Room {
         this.pushState();
         break;
       case 'reset':
-        this.startGame();
+        this.startGame(true);
         break;
       case 'teleport': {
         if (this.phase === 'lobby') return;
@@ -927,6 +1105,7 @@ class Room {
   // -------------------------------------------------- state payloads
 
   objectiveB() {
+    if (this.phase === 'ch0') return this.tutText('b').help;
     if (this.phase === 'end') return this.S('objectives.ch2_done');
     if (this.phase === 'ch2') {
       if (this.sh.S_UP) return this.S('objectives.ch2_b_open');
@@ -939,6 +1118,7 @@ class Room {
   }
 
   objectiveA() {
+    if (this.phase === 'ch0') return this.tutText('a').help;
     if (this.phase === 'end') return this.S('objectives.ch2_done');
     if (this.phase === 'ch2') return this.S('objectives.ch2_a');
     if (this.phase === 'ch1') return this.S('objectives.ch1_a');
@@ -966,6 +1146,7 @@ class Room {
       lights: this.lights,
       nearby: near ? { id: near.id, label: near.label, kind: near.kind } : null,
       objective: this.objectiveB(),
+      tut: this.tutMsg('b'),
       overlay: this.overlay,
       cutscene: this.cutscene
         ? { id: this.cutscene.id, idx: this.cutscene.idx, lines: this.cutscene.lines, titleCard: this.cutscene.titleCard }
@@ -1005,6 +1186,8 @@ class Room {
     if (night) {
       if (this.scene === 'carpark') {
         for (const p of sc.pillars) out.push({ kind: 'glyph_digit', id: p.id, digit: p.digit, x: p.x, y: p.y });
+      } else if (this.scene === 'training') {
+        for (const g of sc.glyphs || []) out.push({ kind: 'glyph_digit', id: g.id, digit: g.digit, x: g.x, y: g.y });
       }
       for (const d of sc.decor) {
         if (d.kind === 'chalk_circle') out.push({ kind: 'glyph_eye', x: d.x, y: d.y, r: d.r });
@@ -1034,6 +1217,7 @@ class Room {
       entities: this.phEntities(),
       controls,
       objective: this.objectiveA(),
+      tut: this.tutMsg('a'),
       special: this.specialSent && !this.choice ? this.specialMsg() : null,
       chosen: this.choice,
       shutters: Object.keys(this.sh).map((id) => ({ id, open: this.sh[id] })),

@@ -12,6 +12,8 @@
       phoneUnknownNumber: '未知號碼', phoneSender: '司閘',
       phoneWatch: '監視 {n}/{max}', phoneWatchHint: '點選畫面中的公仔，即可盯住它，被盯住的公仔不會移動。最多同時盯住兩個。',
       phonePromptTitle: '請做出選擇',
+      lobbyVoiceHint: '本遊戲沒有語音功能，請與隊友另外開啟語音通話，邊玩邊溝通。',
+      hudTut: '教學 {n}/{total}',
       modes: { normal: '普通', night: '夜視', tape: '錄影帶' }, camOffline: '訊號中斷', devPanel: '開發面板'
     }
   };
@@ -50,6 +52,7 @@
   var specialSeen = {}, specialLocalChosen = null;
   var worldRects = null; // {scene:{shutters:{id:rect}, doors:{id:rect}}} — geometry only
   var subTimer = null, toastTimer = null;
+  var tutLastStep = -1;
   var promptLocal = {}, promptRecTimer = null, renderedPrompt = null;
 
   window.__ph = {
@@ -120,12 +123,13 @@
     if (firstScene) { buildControls(true); }
     $('objective').textContent = m.objective || '';
     if (m.special && !m.chosen) handleSpecialArrival(m.special);
-    updateModes(); buildControls(false); updateWatchInfo(); refreshOverlays();
+    updateModes(); buildControls(false); updateWatchInfo(); updateTut(); refreshOverlays();
   }
 
   // ------------------------------------------------------------------ UI: overlays
   function showJoin(msg) {
     $('join').hidden = false; $('joinMsg').textContent = msg || ''; $('joinTitle').textContent = S('ui.phoneJoinTitle');
+    $('joinHint').textContent = S('ui.lobbyVoiceHint');
     $('roomInput').value = room || '';
     setTimeout(function () { try { $('roomInput').focus(); } catch (e) {} }, 50);
   }
@@ -140,6 +144,7 @@
     var wt = !wsOpen ? S('ui.phoneConnecting') : S('ui.phoneWaitStart', '已連線，等待 PC 開始');
     if (wsOpen && lobby && lobby.pc === false) wt += '\n(PC 未連線)';
     $('waitingText').textContent = wt; $('waitingText').style.whiteSpace = 'pre-line';
+    $('waitingHint').textContent = S('ui.lobbyVoiceHint');
     $('watch').hidden = !(cutsceneActive && started);
     var sp = ph && ph.special && !ph.chosen && !specialLocalChosen;
     if (sp) renderSpecial(ph.special);
@@ -201,6 +206,22 @@
     if (window.Sfx && typeof window.Sfx.caught === 'function') sfx('caught'); else sfx('bad');
     var f = $('flash'); f.hidden = true; void f.offsetWidth; f.hidden = false;
     setTimeout(function () { f.hidden = true; }, 700);
+  }
+
+  // chapter 0 tutorial banner
+  function updateTut() {
+    var el = $('tutHud'), t = ph && ph.phase === 'ch0' && ph.tut ? ph.tut : null;
+    if (!t) { el.hidden = true; el.setAttribute('data-step', ''); tutLastStep = -1; return; }
+    var step = +t.step || 0, total = +t.total || 6;
+    var tpl = S('ui.hudTut', '教學 {n}/{total}');
+    var badge = tpl.indexOf('{total}') >= 0 ? tpl.replace('{n}', step + 1).replace('{total}', total) : tpl.replace('{n}', (step + 1) + '/' + total);
+    var title = t.title || '';
+    if (badge.indexOf('{title}') >= 0) { badge = badge.replace('{title}', title); title = ''; }
+    $('tutBadge').textContent = badge; $('tutTitle').textContent = title;
+    el.setAttribute('data-step', String(step));
+    el.hidden = false;
+    if (tutLastStep >= 0 && step > tutLastStep) sfx('ok');
+    tutLastStep = step;
   }
 
   // power indicator + hint (mall only)
@@ -370,6 +391,7 @@
     });
     return best;
   }
+  function tutEnlarge() { if (ph && ph.phase === 'ch0') send({ t: 'tutEv', ev: 'enlarge' }); }
   canvas.addEventListener('click', function (e) {
     if (!phscene) return;
     var r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -381,9 +403,9 @@
         break;
       }
     }
-    if (enlarged != null) { enlarged = null; sfx('click'); return; }
+    if (enlarged != null) { enlarged = null; sfx('click'); tutEnlarge(); return; }
     for (var k2 = 0; k2 < t.length; k2++) {
-      if (x >= t[k2].x && x <= t[k2].x + t[k2].w && y >= t[k2].y && y <= t[k2].y + t[k2].h) { enlarged = t[k2].i; sfx('click'); return; }
+      if (x >= t[k2].x && x <= t[k2].x + t[k2].w && y >= t[k2].y && y <= t[k2].y + t[k2].h) { enlarged = t[k2].i; sfx('click'); tutEnlarge(); return; }
     }
   });
 
@@ -461,7 +483,7 @@
     var P = PAL[mode] || PAL.normal;
     var W = phscene.w || 960, H = phscene.h || 640, theme = phscene.theme || phscene.id;
     var bgId = 'bg_' + (phscene.id || theme), hasBg = hasAsset(bgId);
-    var carpark = theme === 'carpark';
+    var carpark = theme === 'carpark', training = theme === 'training';
     if (hasBg) {
       drawBg(g, bgId, mode, W, H);
       if (carpark && hasAsset('car')) (phscene.walls || []).forEach(function (w) { if (w[2] === 100 && w[3] === 52) Assets.sprite(g, 'car', w[0] + 50, w[1] + 26); });
@@ -470,7 +492,7 @@
     g.lineWidth = 1 / sc;
     // floor texture
     g.strokeStyle = P.floor2; g.beginPath();
-    var step = theme === 'lobby' ? 80 : theme === 'mall' ? 60 : 120;
+    var step = theme === 'lobby' ? 80 : theme === 'mall' ? 60 : training ? 40 : 120;
     for (var x = 0; x <= W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); }
     for (var y = 0; y <= H; y += step) { g.moveTo(0, y); g.lineTo(W, y); }
     g.stroke();
@@ -479,6 +501,7 @@
       for (var cx = 0; cx < W; cx += step) for (var cy = 0; cy < H; cy += step) if (((cx / step) + (cy / step)) % 2 === 0) g.fillRect(cx, cy, step, step);
       g.globalAlpha = 1;
     }
+    if (training) drawTrainingFloor(g, P, mode, sc, W, H);
     if (carpark) {
       g.strokeStyle = mode === 'normal' ? 'rgba(190,170,70,.38)' : mode === 'night' ? 'rgba(80,200,110,.22)' : 'rgba(210,170,90,.3)';
       g.lineWidth = 3 / sc; g.beginPath();
@@ -503,6 +526,25 @@
     var order = { tape_box: 0, glyph_eye: 1, plaque: 2, glyph_digit: 3, tape_text: 3, doll: 3.5, player: 4, glyph_mark: 5, shadow: 6 };
     ents.map(function (e, i) { return [e, i]; }).sort(function (a, b) { return ((order[a[0].kind] || 0) - (order[b[0].kind] || 0)) || (a[0].kind === 'doll' ? a[0].y - b[0].y : 0); })
       .forEach(function (p) { drawEntity(g, p[0], p[1], P, mode, t, sc); });
+  }
+
+  // chapter 0 training room: pale tiled floor, safety stripes along the shutter / door gaps
+  function drawTrainingFloor(g, P, mode, sc, W, H) {
+    var s = (phscene && phscene.shutters) || [], d = (phscene && phscene.doors) || [];
+    g.save();
+    g.fillStyle = mode === 'night' ? '#0d2a14' : mode === 'tape' ? '#5a4628' : '#3d4a56'; g.fillRect(0, 0, W, H);
+    g.fillStyle = mode === 'night' ? '#123a1c' : mode === 'tape' ? '#6a5430' : '#4a5966'; g.globalAlpha = .8;
+    for (var cx = 0; cx < W; cx += 80) for (var cy = 0; cy < H; cy += 80) if (((cx + cy) / 80) % 2 === 0) g.fillRect(cx, cy, 80, 80);
+    g.globalAlpha = .55; g.strokeStyle = mode === 'night' ? 'rgba(80,200,110,.5)' : mode === 'tape' ? 'rgba(210,170,90,.5)' : 'rgba(210,190,80,.55)';
+    g.lineWidth = 5 / sc; g.setLineDash([14 / sc, 10 / sc]);
+    s.concat(d).forEach(function (it) {
+      var r = it.rect; if (!r) return;
+      g.beginPath();
+      if (r[3] >= r[2]) { g.moveTo(r[0] - 22, r[1]); g.lineTo(r[0] - 22, r[1] + r[3]); g.moveTo(r[0] + r[2] + 22, r[1]); g.lineTo(r[0] + r[2] + 22, r[1] + r[3]); }
+      else { g.moveTo(r[0], r[1] - 22); g.lineTo(r[0] + r[2], r[1] - 22); g.moveTo(r[0], r[1] + r[3] + 22); g.lineTo(r[0] + r[2], r[1] + r[3] + 22); }
+      g.stroke();
+    });
+    g.restore();
   }
 
   function hasAsset(id) { try { return !!(window.Assets && Assets.has && Assets.has(id)); } catch (e) { return false; } }
@@ -544,7 +586,7 @@
       g.beginPath(); for (var x = q[0] + 30; x < q[0] + q[2]; x += 40) { g.moveTo(x, q[1] + 4); g.lineTo(x + 6, q[1] + q[3] - 4); } g.globalAlpha = .4; g.stroke(); g.globalAlpha = 1;
     } else if (d.kind === 'room' && d.rect) {
       var m = d.rect; g.strokeStyle = P.wallLn; g.setLineDash([10 / sc, 8 / sc]); g.globalAlpha = .6; g.stroke(roughRect(m[0] + 4, m[1] + 4, m[2] - 8, m[3] - 8, 2, 1)); g.setLineDash([]); g.globalAlpha = 1;
-      if (d.label) { g.fillStyle = P.ink; g.globalAlpha = .55; g.font = '16px ' + FONT_HAND; g.textAlign = 'center'; g.fillText(d.label, m[0] + m[2] / 2, m[1] + m[3] / 2); g.globalAlpha = 1; }
+      if (d.label) { g.fillStyle = P.ink; g.globalAlpha = .55; g.font = '16px ' + FONT_HAND; g.textAlign = 'center'; g.fillText(d.label, m[0] + m[2] / 2, (phscene && phscene.theme === 'training') ? m[1] + 28 : m[1] + m[3] / 2); g.globalAlpha = 1; }
     } else if (d.kind === 'rolldown' && d.rect) {
       var rd = d.rect; g.fillStyle = P.wall; g.fillRect(rd[0], rd[1], rd[2], rd[3]);
       g.strokeStyle = P.wallLn; g.stroke(roughRect(rd[0], rd[1], rd[2], rd[3], 2, 2));
@@ -800,7 +842,7 @@
   // ------------------------------------------------------------------ boot
   fetch('/data/story.json').then(function (r) { return r.json(); }).then(function (j) {
     story = j; updateModes(); buildControls(false); refreshOverlays();
-    $('joinTitle').textContent = S('ui.phoneJoinTitle'); $('devTitle').textContent = S('ui.devPanel');
+    $('joinTitle').textContent = S('ui.phoneJoinTitle'); $('devTitle').textContent = S('ui.devPanel'); $('joinHint').textContent = S('ui.lobbyVoiceHint');
     $('watchText').textContent = S('ui.phoneWatchMonitor');
   }).catch(function () {});
   loadWorld();

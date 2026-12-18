@@ -25,6 +25,7 @@ const strKeys = [
   'pcKeyHelp', 'phoneJoinTitle', 'phoneConnecting', 'phoneWaitStart', 'phoneControls', 'phoneObjective',
   'phoneWatchMonitor', 'camOffline', 'interactPrompt', 'keypadTitle', 'keypadOk', 'keypadWrong', 'close',
   'cutsceneNext', 'endTitle', 'endBody', 'debriefTitle', 'devPanel',
+  'pcStartTut', 'pcStartSkip', 'pcTutSkipHint', 'hudTut', 'lobbyVoiceHint',
   'hudKeys', 'phoneWatch', 'phoneWatchHint', 'phonePromptTitle',
 ].map((k) => 'ui.' + k).concat([
   'ui.modes.normal', 'ui.modes.night', 'ui.modes.tape',
@@ -40,14 +41,14 @@ const strKeys = [
   'templates.doll_label', 'templates.doll_title', 'templates.doll_key', 'templates.doll_empty',
   'prompts.tell_b.text', 'prompts.tell_b.choices.tell', 'prompts.tell_b.choices.hide',
   'toasts.code_ok', 'toasts.code_wrong', 'toasts.shutter_open', 'toasts.shutter_closed', 'toasts.already_open',
-  'toasts.light_on', 'toasts.light_off',
+  'toasts.light_on', 'toasts.light_off', 'toasts.tut_ok', 'notes.n_guide.title', 'notes.n_guide.text',
   'notes.desk_note.title', 'notes.desk_note.text', 'templates.plate',
   'special.text', 'special.choices.accept', 'special.choices.refuse', 'special.choices.ignore',
 ]);
-const LINES = ['intro', 'title_lines', 'ch1_intro', 'ch1_end', 'ch2_intro', 'ch2_end'];
+const LINES = ['intro', 'title_lines', 'ch1_intro', 'ch1_end', 'ch2_intro', 'ch2_end', 'tut_intro', 'tut_end'];
 strKeys.forEach((k) => check('string: ' + k, isStr(get(k))));
 ['ui', 'ui.modes', 'ui.debrief', 'title_card', 'objectives', 'toasts', 'notes', 'notes.desk_note', 'notes.n_diary',
-  'notes.n_notice', 'notes.n_ledger', 'templates', 'special', 'special.choices', 'prompts', 'prompts.tell_b', 'prompts.tell_b.choices']
+  'notes.n_notice', 'notes.n_ledger', 'notes.n_guide', 'tut', 'templates', 'special', 'special.choices', 'prompts', 'prompts.tell_b', 'prompts.tell_b.choices']
   .forEach((k) => check('object: ' + k, isObj(get(k))));
 LINES.forEach((k) => check('lines: ' + k, isLines(get(k))));
 
@@ -56,6 +57,7 @@ const plate = get('templates.plate') || '';
 ['{plate}', '{rank}', '{pillar}'].forEach((p) => check('templates.plate has ' + p, plate.includes(p)));
 check('ui.interactPrompt has {label}', (get('ui.interactPrompt') || '').includes('{label}'));
 check('broadcast1 is the closing announcement', (get('broadcast1') || '').includes('商場即將關門'));
+check('names A and B are set and different', isStr(get('names.A')) && isStr(get('names.B')) && get('names.A') !== get('names.B'));
 check('special mentions 司閘', (get('special.text') || '').includes('司閘'));
 check('ch2_intro has 8-10 lines', (get('ch2_intro') || []).length >= 8 && (get('ch2_intro') || []).length <= 10);
 check('ch2_end has 6-8 lines', (get('ch2_end') || []).length >= 6 && (get('ch2_end') || []).length <= 8);
@@ -84,6 +86,21 @@ noteTexts.forEach((x, i) => {
 check('three notes name three distinct numerals', new Set(noteTexts.map((x) => (x.match(/(?:十一|十二|十|[一二三四五六七八九])號/) || [''])[0])).size === 3);
 check('tell_b text speaks of B', (get('prompts.tell_b.text') || '').includes('B'));
 check('special mentions 選擇', (get('special.text') || '').includes('選擇'));
+
+// --- tutorial (chapter 0)
+check('hudTut has {n} {total}', ['{n}', '{total}'].every((p) => (get('ui.hudTut') || '').includes(p)));
+check('tut_intro has 8-10 lines', (get('tut_intro') || []).length >= 8 && (get('tut_intro') || []).length <= 10);
+check('tut_end has 4-6 lines', (get('tut_end') || []).length >= 4 && (get('tut_end') || []).length <= 6);
+const tutSteps = get('tut.steps');
+check('tut.steps is an array of exactly 6', Array.isArray(tutSteps) && tutSteps.length === 6);
+(tutSteps || []).forEach((s, i) => {
+  ['title', 'a', 'b'].forEach((k) => check('tut.steps[' + i + '].' + k + ' non-empty', isStr(s && s[k])));
+  ['a', 'b'].forEach((k) => check('tut.steps[' + i + '].' + k + ' <=80 chars', [...((s && s[k]) || '')].length <= 80, s && s[k]));
+  check('tut.steps[' + i + '].title <=12 chars', [...((s && s.title) || '')].length <= 12);
+});
+check('n_guide <= 7 lines', (get('notes.n_guide.text') || '').split('\n').length <= 7);
+check('n_guide mentions WASD and Tab', /WASD/.test(get('notes.n_guide.text') || '') && /Tab/.test(get('notes.n_guide.text') || ''));
+check('lobbyVoiceHint mentions voice', (get('ui.lobbyVoiceHint') || '').includes('通話'));
 
 // --- scan every string
 const all = [];

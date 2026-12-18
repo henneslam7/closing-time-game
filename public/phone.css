@@ -5,8 +5,8 @@ body { background-image: none; }
 button { font-family: inherit; color: inherit; }
 
 #app { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "top" "obj" "cctv" "tabs" "ctl"; background: #090b0e; }
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "top" "tut" "obj" "cctv" "tabs" "ctl"; background: #090b0e; }
 #topbar { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 40px;
   background: #0f1317; border-bottom: 1px solid #222a31; font-size: 14px; }
 .ph-room b { font-family: "Courier New", monospace; letter-spacing: .15em; font-size: 17px; color: var(--ink, #e6e0d2); }
@@ -85,8 +85,8 @@ button { font-family: inherit; color: inherit; }
 
 /* landscape: CCTV left, panel right */
 @media (orientation: landscape) {
-  #app { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto auto auto minmax(0, 1fr);
-    grid-template-areas: "cctv top" "cctv obj" "cctv tabs" "cctv ctl"; }
+  #app { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto auto auto auto minmax(0, 1fr);
+    grid-template-areas: "cctv top" "cctv tut" "cctv obj" "cctv tabs" "cctv ctl"; }
   #topbar { min-height: 36px; }
   #controls { grid-template-columns: 1fr; }
   .sp-box { padding: 8px 14px; }
@@ -124,3 +124,13 @@ button { font-family: inherit; color: inherit; }
 /* v2: caught flash */
 #flash { position: fixed; inset: 0; z-index: 40; pointer-events: none; background: rgba(200,20,10,.55); animation: ph-flash .6s ease-out forwards; }
 @keyframes ph-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* v3: voice hint + tutorial banner (chapter 0) */
+.ph-voice { font-size: 13px; line-height: 1.45; color: var(--ink-dim, #8d877b); margin-top: 12px; padding: 0 18px; max-width: 360px; margin-left: auto; margin-right: auto; }
+.ph-join .ph-voice { margin: 0; padding: 0; max-width: none; text-align: center; }
+.ph-voice:empty { display: none; }
+#tutHud { grid-area: tut; display: flex; align-items: center; gap: 8px; padding: 5px 10px; min-height: 30px;
+  background: #101d24; border-bottom: 1px solid #2b4a58; border-left: 3px solid #5fb0d0; font-size: 14px; line-height: 1.3; }
+.tut-badge { flex: none; padding: 1px 7px; border: 1px solid #5fb0d0; border-radius: 3px; color: #bfe6f5; font-size: 12px; letter-spacing: .06em; white-space: nowrap; }
+.tut-title { color: #e6f3f8; font-family: var(--font-hand, serif); font-size: 16px; }
+@media (orientation: landscape) and (max-height: 420px) { #tutHud { padding: 3px 10px; min-height: 0; } .tut-title { font-size: 15px; } }

@@ -15,6 +15,12 @@
 <div id="broadcast" class="pc-bc"></div>
 <div id="conn" class="pc-conn">連線中…</div>
 <div id="hudkeys" class="pc-hudkeys" hidden></div>
+<div id="tutHud" class="pc-tut" data-step="" hidden>
+  <div class="pc-tut-top"><span id="tutN" class="pc-tut-n"></span><span id="tutTitle" class="pc-tut-title hand"></span></div>
+  <div id="tutDots" class="pc-tut-dots"></div>
+  <div id="tutHelp" class="pc-tut-help hand"></div>
+</div>
+<div id="tutHint" class="pc-tut-hint" hidden></div>
 <div id="flash" class="pc-flash"></div>
 <canvas id="scare" class="pc-scare" hidden></canvas>
 
@@ -34,7 +40,11 @@
           <span id="chipPhone" class="tag pc-chip">Phone A</span>
         </div>
         <div id="lbStatus" class="pc-lb-status"></div>
-        <button id="startBtn" class="btn primary" disabled>開始</button>
+        <div class="pc-startrow">
+          <button id="startBtn" class="btn primary" disabled>開始</button>
+          <button id="skipTutBtn" class="btn" disabled>略過培訓</button>
+        </div>
+        <div id="lbVoice" class="pc-voice"></div>
         <div id="lbKeys" class="pc-keys dim"></div>
       </div>
       <div class="pc-lobby-right">
@@ -91,6 +101,7 @@
 
 <div id="devpanel" class="pc-dev" hidden>
   <div id="devTitle">DEV</div>
+  <button class="btn" data-cmd="skipTutorial">skipTutorial</button>
   <button class="btn" data-cmd="skipToCh1">skipToCh1</button>
   <button class="btn" data-cmd="skipToCh2">skipToCh2</button>
   <button class="btn" data-cmd="giveKeys">giveKeys</button>

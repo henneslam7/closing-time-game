@@ -17,6 +17,11 @@
     'ui.pcLobbyWaitPhone': '等待 A 的手機連線……',
     'ui.pcLobbyReady': '雙方都已就緒，按「開始」入場',
     'ui.pcStart': '開始',
+    'ui.pcStartTut': '開始（先做新手培訓）',
+    'ui.pcStartSkip': '略過培訓，直接開始',
+    'ui.lobbyVoiceHint': '本遊戲沒有語音功能，請先與搭檔通話（電話或語音軟體）。',
+    'ui.hudTut': '培訓 {n} / {total}',
+    'ui.pcTutSkipHint': '按 Tab 鍵略過培訓',
     'ui.pcKeyHelp': 'WASD / 方向鍵 移動 · 滑鼠 照向 · E / 空白 互動 · Esc 關閉 · Enter 繼續',
     'ui.interactPrompt': '按 E 調查：{label}',
     'ui.keypadTitle': '輸入密碼',
@@ -129,7 +134,10 @@
     $('lbScan').textContent = S('ui.pcLobbyScan');
     $('lbKeys').textContent = S('ui.pcKeyHelp');
     $('lbDisc').textContent = S('ui.disclaimer');
-    $('startBtn').textContent = S('ui.pcStart');
+    $('startBtn').textContent = S('ui.pcStartTut');
+    $('skipTutBtn').textContent = S('ui.pcStartSkip');
+    $('lbVoice').textContent = S('ui.lobbyVoiceHint');
+    $('tutHint').textContent = S('ui.pcTutSkipHint');
     $('inClose').textContent = S('ui.close');
     $('cutNext').textContent = S('ui.cutsceneNext');
     $('devTitle').textContent = S('ui.devPanel');
@@ -158,6 +166,7 @@
     $('chipPhone').textContent = 'Phone A ' + (st.lobby.phone ? '●' : '○');
     $('lbStatus').textContent = st.lobby.canStart ? S('ui.pcLobbyReady') : (!st.lobby.phone ? S('ui.pcLobbyWaitPhone') : '');
     $('startBtn').disabled = !st.lobby.canStart;
+    $('skipTutBtn').disabled = !st.lobby.canStart;
     applyStaticText();
   }
 
@@ -199,8 +208,9 @@
     if (m.phase !== 'lobby' && !ambienceOn) { ambienceOn = true; sfx('ambience', true); }
     if (m.phase === 'lobby' && ambienceOn) { ambienceOn = false; sfx('ambience', false); }
     if (prevPhase !== m.phase) updateLobby();
-    $('objective').textContent = (m.phase === 'lobby') ? '' : (m.objective || '');
+    $('objective').textContent = (m.phase === 'lobby' || (m.phase === 'ch0' && m.tut)) ? '' : (m.objective || '');
     syncHudKeys(m);
+    syncTut(m);
     syncOverlay(m.overlay);
     syncCutscene(m.cutscene);
     syncEnd(m);
@@ -243,6 +253,33 @@
       hudKeysLast = key;
     }
   }
+  /* ------------------------------------------------------------------ chapter 0: tutorial HUD */
+  var tutLastStep = null, tutDotsN = 0;
+  function syncTut(m) {
+    var hud = $('tutHud'), hint = $('tutHint');
+    var inTut = m.phase === 'ch0';
+    hint.hidden = !inTut;
+    var t = inTut ? m.tut : null;
+    if (!t) { hud.hidden = true; tutLastStep = null; return; }
+    hud.hidden = !!m.cutscene;
+    var step = t.step | 0, total = t.total || 6;
+    hud.setAttribute('data-step', String(step));
+    $('tutN').textContent = String(S('ui.hudTut')).replace('{n}', step + 1).replace('{total}', total);
+    $('tutTitle').textContent = t.title || '';
+    $('tutHelp').textContent = t.help || m.objective || '';
+    var dots = $('tutDots');
+    if (tutDotsN !== total) {
+      tutDotsN = total; dots.innerHTML = '';
+      for (var i = 0; i < total; i++) dots.appendChild(document.createElement('i'));
+    }
+    for (var j = 0; j < dots.children.length; j++) dots.children[j].className = j < step ? 'done' : (j === step ? 'cur' : '');
+    if (tutLastStep !== null && step > tutLastStep) {
+      sfx('ok');
+      hud.classList.remove('pulse'); void hud.offsetWidth; hud.classList.add('pulse');
+    }
+    tutLastStep = step;
+  }
+
   var shake = { until: 0, start: 0, mag: 0 };
   function startShake(ms, mag) { var n = performance.now(); shake.start = n; shake.until = n + ms; shake.mag = mag; }
   function onCaught() {
@@ -453,8 +490,9 @@
     var ln = cut.lines[cut.idx];
     $('cutBox').hidden = !ln;
     if (ln) {
-      $('cutWho').textContent = ln.who || '';
-      $('cutWho').style.display = ln.who ? '' : 'none';
+      var whoName = ln.who === 'A' || ln.who === 'B' ? (S('names.' + ln.who, '') || ln.who) : (ln.who || '');
+      $('cutWho').textContent = whoName;
+      $('cutWho').style.display = whoName ? '' : 'none';
       cut.full = String(ln.text || ''); cut.shown = 0;
       $('cutText').textContent = '';
     }
@@ -501,9 +539,11 @@
     if (ambienceOn) sfx('ambience', true);
   }
   function overlayActive() { return !!(st.pc && (st.pc.overlay || st.pc.cutscene)); }
-  function playing() { var p = phase(); return p === 'prologue' || p === 'ch1' || p === 'ch2'; }
+  function playing() { var p = phase(); return p === 'ch0' || p === 'prologue' || p === 'ch1' || p === 'ch2'; }
 
-  function doStart() { if (st.lobby.canStart && phase() === 'lobby') { send({ t: 'start' }); } }
+  function doStart(skip) {
+    if (st.lobby.canStart && phase() === 'lobby') send(skip ? { t: 'start', skipTutorial: true } : { t: 'start' });
+  }
 
   window.addEventListener('keydown', function (e) {
     gesture();
@@ -513,7 +553,15 @@
     var pc = st.pc;
     var ov = pc && pc.overlay;
     if (phase() === 'lobby') {
-      if (c === 'Enter' && !e.repeat) { e.preventDefault(); doStart(); }
+      if (c === 'Enter' && !e.repeat) {
+        if (document.activeElement === $('skipTutBtn')) return;   // native click handles it
+        e.preventDefault(); doStart(false);
+      }
+      return;
+    }
+    if (c === 'Tab' && phase() === 'ch0') {
+      e.preventDefault();
+      if (!e.repeat) send({ t: 'skipTutorial' });
       return;
     }
     if (pc && pc.cutscene) {
@@ -578,7 +626,8 @@
   }, 33);
 
   /* ------------------------------------------------------------------ UI wiring */
-  $('startBtn').addEventListener('click', function () { gesture(); sfx('click'); doStart(); });
+  $('startBtn').addEventListener('click', function () { gesture(); sfx('click'); doStart(false); });
+  $('skipTutBtn').addEventListener('click', function () { gesture(); sfx('click'); doStart(true); });
   $('inClose').addEventListener('click', function () { gesture(); closeOverlay(); });
   $('cutscene').addEventListener('click', function () { gesture(); cutAdvance(); });
   $('devpanel').addEventListener('click', function (e) {
@@ -725,6 +774,17 @@
 
   function drawWall(c, r) {
     var x = r[0], y = r[1], w = r[2], h = r[3], sd = seedOf(x, y, w, h);
+    var tr = st.scene && st.scene.theme === 'training';
+    if (tr) {
+      c.fillStyle = '#7d8999'; c.fillRect(x, y, w, h);
+      c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+      c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 1;
+      for (var ti = 0; ti < Math.ceil((w + h) / 12); ti++) { c.beginPath(); c.moveTo(x + ti * 12, y); c.lineTo(x + ti * 12 - h, y + h); c.stroke(); }
+      c.restore();
+      c.strokeStyle = '#262d37'; c.lineWidth = 2.6; roughRect(c, x, y, w, h, sd, 1.2, 2);
+      c.strokeStyle = 'rgba(235,240,248,.35)'; c.lineWidth = 1.4; roughLine(c, x + 2, y + 2, x + w - 2, y + 2, sd + 11, 0.7);
+      return;
+    }
     c.fillStyle = (st.scene && st.scene.theme === 'mall') ? '#2a2420' : '#1b1e26'; c.fillRect(x, y, w, h);
     c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
     c.strokeStyle = 'rgba(190,200,215,.06)'; c.lineWidth = 1;
@@ -752,6 +812,68 @@
       c.fillStyle = rg; c.fillRect(cx - r, cy - r, r * 2, r * 2);
     }
   }
+  function floorTraining(c) {
+    var g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#d2d9df'); g.addColorStop(1, '#bfc8d0');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    // worn vinyl tiles
+    var ts = 40, x, y;
+    for (y = 0; y < H; y += ts) for (x = 0; x < W; x += ts) {
+      var v = hsh(51, (x / ts) * 40 + y / ts);
+      if (v > 0.55) { c.fillStyle = 'rgba(255,255,255,' + ((v - 0.55) * 0.18).toFixed(3) + ')'; c.fillRect(x, y, ts, ts); }
+      else if (v < 0.18) { c.fillStyle = 'rgba(60,70,85,' + ((0.18 - v) * 0.35).toFixed(3) + ')'; c.fillRect(x, y, ts, ts); }
+    }
+    c.strokeStyle = 'rgba(70,80,95,.2)'; c.lineWidth = 1.2;
+    for (x = 0; x <= W; x += ts) roughLine(c, x, 0, x, H, seedOf(x, 71), 0.8);
+    for (y = 0; y <= H; y += ts) roughLine(c, 0, y, W, y, seedOf(72, y), 0.8);
+    // faint scuffs / wear
+    for (var i = 0; i < 14; i++) {
+      var cx = hsh(53, i) * W, cy = hsh(54, i) * H, r = 20 + hsh(55, i) * 46;
+      var rg = c.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, 'rgba(60,66,76,.16)'); rg.addColorStop(1, 'rgba(60,66,76,0)');
+      c.fillStyle = rg; c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+  }
+  function drawTrainingMarks(c) {
+    // painted guide arrows on the floor: room A -> shutter, room B -> door
+    function arrow(x1, y, x2) {
+      c.strokeStyle = 'rgba(200,160,40,.55)'; c.lineWidth = 5; c.lineCap = 'round';
+      roughLine(c, x1, y, x2, y, seedOf(x1, y, x2), 1.2);
+      c.beginPath(); c.moveTo(x2 - 16, y - 14); c.lineTo(x2, y); c.lineTo(x2 - 16, y + 14); c.stroke();
+    }
+    arrow(230, 320, 400, 320);
+    arrow(560, 320, 760, 320);
+    // start spot
+    c.strokeStyle = 'rgba(200,160,40,.5)'; c.lineWidth = 3;
+    c.beginPath(); c.arc(120, 320, 26, 0, 6.3); c.stroke();
+    c.beginPath(); c.arc(120, 320, 4, 0, 6.3); c.stroke();
+  }
+  function drawPodium(c, r) {
+    var sd = seedOf(r[0], r[1], r[2], r[3]);
+    c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(r[0] + 4, r[1] + 5, r[2], r[3]);
+    c.fillStyle = '#8c7a62'; c.fillRect(r[0], r[1], r[2], r[3]);
+    c.fillStyle = '#a08c70'; c.fillRect(r[0] + 4, r[1] + 4, r[2] - 8, r[3] - 8);
+    c.strokeStyle = '#3a3226'; c.lineWidth = 2; roughRect(c, r[0], r[1], r[2], r[3], sd, 1, 2);
+  }
+  function drawTrainingProp(c, it) {
+    var sd = seedOf(it.x, it.y);
+    if (it.id === 'n_guide') {            // standing whiteboard
+      c.fillStyle = 'rgba(0,0,0,.2)'; c.fillRect(it.x - 34, it.y - 18, 72, 48);
+      c.fillStyle = '#6b5a45'; c.fillRect(it.x - 38, it.y - 26, 76, 50);
+      c.fillStyle = '#eef0ee'; c.fillRect(it.x - 33, it.y - 21, 66, 36);
+      c.strokeStyle = '#2a2218'; c.lineWidth = 2; roughRect(c, it.x - 38, it.y - 26, 76, 50, sd, 0.9, 2);
+      c.strokeStyle = 'rgba(40,70,130,.7)'; c.lineWidth = 1.6;
+      for (var i = 0; i < 4; i++) roughLine(c, it.x - 27, it.y - 14 + i * 8, it.x + 12 + (i % 2) * 10, it.y - 14 + i * 8, sd + i, 0.8);
+      c.strokeStyle = 'rgba(190,50,40,.8)'; c.beginPath(); c.arc(it.x + 22, it.y - 12, 4, 0, 6.3); c.stroke();
+    } else if (it.id === 'keypad_tut') {  // bigger wall panel
+      c.fillStyle = '#2b2f38'; c.fillRect(it.x - 12, it.y - 18, 24, 36);
+      c.strokeStyle = '#0a0b0d'; c.lineWidth = 2; roughRect(c, it.x - 12, it.y - 18, 24, 36, sd, 0.7, 2);
+      c.fillStyle = '#7ec48a'; c.fillRect(it.x - 8, it.y - 14, 16, 6);
+      c.fillStyle = 'rgba(210,215,220,.75)';
+      for (var ky = 0; ky < 3; ky++) for (var kx = 0; kx < 3; kx++) c.fillRect(it.x - 8 + kx * 6, it.y - 4 + ky * 6, 4, 4);
+    }
+  }
+
   function floorCarpark(c) {
     c.fillStyle = '#34353a'; c.fillRect(0, 0, W, H);
     for (var i = 0; i < 20; i++) {
@@ -915,7 +1037,7 @@
     if (useBg) {
       Assets.draw(c, 'bg_' + sc.id, 0, 0, W, H);
     } else {
-      if (theme === 'carpark') floorCarpark(c); else if (theme === 'mall') floorMall(c); else floorLobby(c);
+      if (theme === 'carpark') floorCarpark(c); else if (theme === 'mall') floorMall(c); else if (theme === 'training') floorTraining(c); else floorLobby(c);
       var pat = c.createPattern(grainFloor, 'repeat');
       c.fillStyle = pat; c.fillRect(0, 0, W, H);
     }
@@ -925,6 +1047,15 @@
     decor.forEach(function (d) {
       if (d.kind === 'room' && theme === 'mall') {
         drawShop(c, d);
+      } else if (d.kind === 'room' && theme === 'training') {
+        var tr = d.rect, tsd = seedOf(tr[0], tr[1], tr[2], tr[3]);
+        c.strokeStyle = 'rgba(200,160,40,.45)'; c.lineWidth = 3; c.setLineDash([14, 10]);
+        roughRect(c, tr[0] + 10, tr[1] + 10, tr[2] - 20, tr[3] - 20, tsd, 1, 1);
+        c.setLineDash([]);
+        if (d.label) {
+          c.font = '700 22px ' + fontFam; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillStyle = 'rgba(30,40,55,.7)'; c.fillText(d.label, tr[0] + tr[2] / 2, tr[1] + tr[3] - 34);
+        }
       } else if (d.kind === 'room') {
         var r = d.rect, sd = seedOf(r[0], r[1], r[2], r[3]);
         c.fillStyle = '#16171a'; c.fillRect(r[0], r[1], r[2], r[3]);
@@ -973,6 +1104,11 @@
       }
     });
 
+    if (!useBg && theme === 'training') {
+      drawTrainingMarks(c);
+      (sc.tape || []).forEach(function (tp) { if (tp.kind === 'box' && tp.rect) drawPodium(c, tp.rect); });
+    }
+
     // walls
     if (!useBg) wallsDraw.forEach(function (w) { drawWall(c, w); });
 
@@ -1018,6 +1154,7 @@
     // interactable props (keypads, notes)
     (sc.interactables || []).forEach(function (it) {
       if (theme === 'mall' && !useBg) drawMallProp(c, it);
+      if (theme === 'training' && !useBg && (it.id === 'n_guide' || it.id === 'keypad_tut')) { drawTrainingProp(c, it); return; }
       if (it.kind === 'keypad') {
         c.fillStyle = '#1b1d22'; c.fillRect(it.x - 8, it.y - 12, 16, 24);
         c.strokeStyle = '#050506'; c.lineWidth = 1.8; roughRect(c, it.x - 8, it.y - 12, 16, 24, seedOf(it.x, it.y), 0.6, 2);
@@ -1278,6 +1415,8 @@
     }
     var lightsOn = pc ? pc.lights !== false : true;
     var tgA = lightsOn ? 0.88 : 0.96, tgR = lightsOn ? 260 : 170, tgC = lightsOn ? 70 : 46;
+    var inCh0 = !!(pc && pc.phase === 'ch0');
+    if (inCh0) { tgA = 0.5; tgR = 310; tgC = 90; }
     var lk = Math.min(1, dt * 3);
     L.alpha += (tgA - L.alpha) * lk; L.R += (tgR - L.R) * lk; L.r0 += (tgC - L.r0) * lk;
 
@@ -1294,6 +1433,14 @@
       (sc.interactables || []).forEach(function (it) {
         if (it.kind === 'lock' && it.shutter && (anim[it.shutter] || 0) < 0.5) drawLockIcon(ctx, it.x, it.y + 4, t);
       });
+      if (pc.phase === 'ch0' && !overlayActive()) {
+        (sc.interactables || []).forEach(function (it) {
+          if (it.id !== 'n_guide' && it.id !== 'keypad_tut') return;
+          var pl = 0.5 + 0.5 * Math.sin(t * 3);
+          ctx.strokeStyle = 'rgba(230,190,60,' + (0.25 + pl * 0.35).toFixed(2) + ')'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(it.x, it.y, 34 + pl * 6, 0, 6.3); ctx.stroke();
+        });
+      }
       var aim = pc.player ? (overlayActive() || !mouse.seen ? (pc.player.aim || 0) : computeAim()) : 0;
       if (st.pc && st.pc.player && !overlayActive() && mouse.seen) aim = computeAim();
       drawPlayer(ctx, rp.x, rp.y, aim, moving, t);
@@ -1367,7 +1514,7 @@
     // vignette
     ctx.setTransform(pxScale, 0, 0, pxScale, 0, 0);
     var vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.32, W / 2, H / 2, H * 0.95);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.72)');
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, (pc && pc.phase === 'ch0') ? 'rgba(0,0,0,.4)' : 'rgba(0,0,0,.72)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
 
     // grain (animated)

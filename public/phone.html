@@ -16,6 +16,7 @@
     <span class="ph-spacer"></span>
     <button id="devBtn" class="ph-devbtn" hidden>DEV</button>
   </header>
+  <div id="tutHud" data-step="" hidden><span id="tutBadge" class="tut-badge"></span><span id="tutTitle" class="tut-title"></span></div>
   <div id="objWrap"><span class="ph-lab" id="objLab">目前任務</span><span id="objective"></span></div>
 
   <main id="cctv">
@@ -42,7 +43,7 @@
 
 <div id="subtitle" hidden></div>
 
-<div id="waiting" class="ph-full" hidden><div><div class="ph-spin"></div><div id="waitingText">已連線，等待 PC 開始</div></div></div>
+<div id="waiting" class="ph-full" hidden><div><div class="ph-spin"></div><div id="waitingText">已連線，等待 PC 開始</div><div id="waitingHint" class="ph-voice"></div></div></div>
 
 <div id="watch" class="ph-full" hidden><div><div class="ph-eye">◉</div><div id="watchText">請看電腦畫面</div></div></div>
 
@@ -69,6 +70,7 @@
   <form id="joinForm" class="ph-join" autocomplete="off">
     <h1 id="joinTitle">眼 A · 監控室</h1>
     <div id="joinMsg" class="ph-joinmsg"></div>
+    <div id="joinHint" class="ph-voice"></div>
     <input id="roomInput" maxlength="4" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="房間碼 ABCD">
     <button id="joinGo" class="pbtn primary" type="submit">連線</button>
   </form>

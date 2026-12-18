@@ -72,8 +72,66 @@ function freePort() {
     await ph.screenshot({ path: `${OUT}/02-phone-waiting.png` });
     check('start enabled when both connected', true);
 
-    console.log('# 2 prologue');
+    console.log('# 1b chapter 0 tutorial');
+    check('skip-tutorial button exists', await pc.locator('#skipTutBtn').count() === 1);
     await pc.locator('#startBtn').click();
+    await advanceCutscene('tut intro');
+    await waitFor(async () => (await pcState()).pc.phase === 'ch0', 5000, 'phase ch0');
+    check('tutorial scene is training', (await pcState()).pc.scene === 'training');
+    check('PC tutorial HUD visible', await pc.locator('#tutHud').isVisible());
+    check('phone tutorial HUD visible', await ph.locator('#tutHud').isVisible());
+    await pc.screenshot({ path: `${OUT}/t0-pc-step0.png` });
+    await ph.screenshot({ path: `${OUT}/t0-phone-step0.png` });
+    const tutStep = async () => ((await pcState()).pc.tut || {}).step;
+    const phTut = async () => ((await phState()).ph.tut || {}).step;
+    const waitStep = async (n, label) => { await waitFor(async () => (await tutStep()) === n, 6000, 'tutorial step ' + n + ' (' + label + ')'); await waitFor(async () => (await phTut()) === n, 3000, 'phone tutorial step ' + n).catch(() => {}); check('tutorial step ' + n + ' reached: ' + label, (await phTut()) === n, await phTut()); };
+    // step 0: B walks and aims, A enlarges a tile
+    await pc.keyboard.down('d'); await sleep(1300); await pc.keyboard.up('d');
+    for (const [mx, my] of [[100, 100], [1180, 100], [1180, 620], [100, 620], [100, 100]]) { await pc.mouse.move(mx, my); await sleep(120); }
+    check('step 0 needs A too', (await tutStep()) === 0, await tutStep());
+    await ph.evaluate(() => window.__ph.ws.send(JSON.stringify({ t: 'tutEv', ev: 'enlarge' })));
+    await waitStep(1, 'interact');
+    // step 1: B reads the board, A fires broadcast
+    await tele(240, 170); await sleep(250);
+    await waitFor(async () => (await pcState()).pc.nearby, 3000, 'nearby guide board');
+    await pc.keyboard.press('e'); await sleep(300);
+    const guideText = await pc.locator('#inspect').innerText().catch(() => '');
+    check('guide board shows controls text', guideText.length > 10, guideText);
+    await pc.keyboard.press('Escape'); await sleep(200);
+    check('step 1 needs A too', (await tutStep()) === 1);
+    await ph.locator('[data-id="BC"]').tap();
+    await waitStep(2, 'shutter');
+    // step 2: shutter blocks B until A opens it
+    await tele(400, 320); await pc.keyboard.down('d'); await sleep(900); await pc.keyboard.up('d');
+    let tp0 = await playerPos();
+    check('tutorial shutter blocks B', tp0 && tp0.x < 440, tp0);
+    await ph.locator('[data-id="S_T"]').tap(); await sleep(400);
+    await pc.keyboard.down('d'); await sleep(1500); await pc.keyboard.up('d');
+    await waitStep(3, 'night');
+    // step 3: A reads night digits, B types them
+    await ph.locator('#modeNight').tap(); await sleep(500);
+    let stT = await phState();
+    const tdig = (stT.ph.entities || []).filter(e => e.kind === 'glyph_digit').sort((a, b) => a.x - b.x).map(e => e.digit).join('');
+    check('tutorial night digits read 529 left to right', tdig === '529', tdig);
+    await ph.screenshot({ path: `${OUT}/t3-phone-night.png` });
+    await tele(820, 330); await sleep(250);
+    await waitFor(async () => (await pcState()).pc.nearby, 3000, 'nearby tutorial keypad');
+    await pc.keyboard.press('e');
+    await waitFor(async () => await pc.locator('#keypad').isVisible(), 3000, 'tutorial keypad');
+    await pc.keyboard.type('529'); await pc.keyboard.press('Enter');
+    await waitStep(4, 'tape');
+    await pc.keyboard.press('Escape'); await sleep(200);
+    // step 4: tape mode
+    await ph.locator('#modeTape').tap(); await sleep(500);
+    await ph.screenshot({ path: `${OUT}/t4-phone-tape.png` });
+    await waitStep(5, 'exit');
+    await ph.locator('#modeNormal').tap();
+    // step 5: leave
+    await tele(910, 310);
+    await waitFor(async () => (((await pcState()).pc.cutscene) || {}).id === 'tut_end', 6000, 'tut_end cutscene');
+    for (let i = 0; i < 30 && ((((await pcState()).pc.cutscene) || {}).id === 'tut_end'); i++) { await pc.keyboard.press('Enter'); await sleep(250); }
+
+    console.log('# 2 prologue');
     await waitFor(async () => await pc.locator('#cutscene').isVisible(), 8000, 'intro cutscene');
     await pc.screenshot({ path: `${OUT}/03-pc-intro-cutscene.png` });
     check('phone shows watch-monitor during cutscene', await ph.locator('#watch').isVisible().catch(() => false));
