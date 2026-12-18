@@ -99,3 +99,28 @@ button { font-family: inherit; color: inherit; }
   .pbtn { min-height: 46px; }
   #controls { grid-template-columns: 1fr 1fr; }
 }
+
+/* v2: watch indicator (mall) */
+#watchInfo { padding: 2px 2px 6px; }
+.wi-row { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink, #e6e0d2); }
+.wi-label { font-family: var(--font-hand, serif); }
+.wi-dots { display: inline-flex; gap: 8px; }
+.wi-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #5b6a76; background: transparent; box-sizing: border-box; }
+.wi-dot.on { background: #cfe6ff; border-color: #fff; box-shadow: 0 0 8px rgba(207,230,255,.8); }
+.wi-hint { font-size: 12px; line-height: 1.35; color: var(--ink-dim, #8d877b); margin-top: 2px; }
+@media (orientation: landscape) and (max-height: 420px) { .wi-hint { font-size: 11px; } #watchInfo { padding-bottom: 3px; } }
+
+/* v2: plain prompt modal (not creepy) */
+#prompt { z-index: 45; background: rgba(5,7,9,.88); }
+.pr-box { width: min(380px, 92vw); max-height: 96vh; overflow: hidden; padding: 14px 16px; text-align: left;
+  background: #12171c; border: 1px solid #4a5560; border-radius: 8px; box-shadow: 0 0 24px rgba(0,0,0,.6); }
+.pr-hd { font-size: 13px; color: #8fb0c8; letter-spacing: .12em; margin-bottom: 8px; }
+.pr-text { white-space: pre-wrap; font-size: 16px; line-height: 1.55; color: #dfe6ea; margin-bottom: 12px; }
+.pr-choices { display: flex; flex-direction: column; gap: 8px; }
+.pr-choices .pbtn { min-height: 52px; font-size: 16px; background: #1b232a; border-color: #5b6a76; }
+.pr-choices .pbtn:active { background: #2a3640; }
+@media (orientation: landscape) { .pr-box { padding: 8px 14px; } .pr-text { font-size: 14px; line-height: 1.4; margin-bottom: 8px; } .pr-choices { flex-direction: row; } .pr-choices .pbtn { flex: 1; min-height: 46px; } }
+
+/* v2: caught flash */
+#flash { position: fixed; inset: 0; z-index: 40; pointer-events: none; background: rgba(200,20,10,.55); animation: ph-flash .6s ease-out forwards; }
+@keyframes ph-flash { 0% { opacity: 1; } 100% { opacity: 0; } }

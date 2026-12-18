@@ -99,3 +99,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg,#0b0c0f);colo
 .pc-dev .btn{font:11px monospace!important;padding:2px 8px!important;border-width:1px!important;min-height:0!important;height:auto!important;width:auto!important;margin:0!important}
 .pc-dev input{width:70px;font:11px monospace;background:#111;color:#cfc;border:1px solid #444}
 .pc-dev-row{display:flex;gap:4px}
+
+.pc-hudkeys{position:fixed;right:14px;top:12px;z-index:21;pointer-events:none;font-size:20px;letter-spacing:.12em;color:#e8d9a8;
+  padding:4px 14px;background:rgba(0,0,0,.55);border:1px solid rgba(200,180,120,.45);border-radius:14px;text-shadow:0 1px 3px #000}
+.pc-hudkeys.pulse{animation:pckeys 1s ease-out}
+@keyframes pckeys{0%{transform:scale(1.35);color:#fff6c8;box-shadow:0 0 18px rgba(255,230,140,.8)}100%{transform:scale(1)}}
+.pc-flash{position:fixed;inset:0;pointer-events:none;z-index:62;opacity:0;
+  background:radial-gradient(ellipse at center,rgba(120,0,0,.35) 0%,rgba(200,10,10,.85) 100%)}
+.pc-flash.on{animation:pcflash .9s ease-out}
+@keyframes pcflash{0%{opacity:.95}15%{opacity:.7}100%{opacity:0}}
+.pc-scare{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:66;pointer-events:none;background:#000}

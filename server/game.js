@@ -79,7 +79,45 @@ function bc1DelayMs(ms) {
   const v = Number(process.env.CT_BC_DELAY_MS);
   return v >= 0 && process.env.CT_BC_DELAY_MS !== undefined && process.env.CT_BC_DELAY_MS !== '' ? v : ms;
 }
+function dollCfg() {
+  return world.scenes.mall.dolls;
+}
+function envMs(name, dflt) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return dflt;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 ? v : dflt;
+}
+function creepMs() {
+  return envMs('CT_CREEP_MS', dollCfg().creepMs);
+}
+function minSwitchMs() {
+  return envMs('CT_MIN_SWITCH_MS', dollCfg().minSwitchMs);
+}
+function fill(str, vars) {
+  let out = String(str);
+  for (const k of Object.keys(vars)) out = out.split('{' + k + '}').join(String(vars[k]));
+  return out;
+}
 const BC_COOLDOWN_MS = 5000;
+const TELL_CHOICES = ['tell', 'hide'];
+// Fallbacks (standard written Traditional Chinese) used only when story.json lacks a key.
+const FB = {
+  caught: '公仔抓住了你。你回到了起點。',
+  caught_ph: '他被公仔抓住了，已經送回起點。',
+  doll_unwatched: '它沒有被人盯著。你不敢碰它。',
+  key_taken: '你拿到了一把鑰匙。',
+  lock_open: '鎖打開了，鐵閘緩緩升起。',
+  lock_need_keys: '還需要更多鑰匙（{have}/{need}）。',
+  jumpscare1: '門後有一張臉。',
+  tell_b_told: '手機那邊的人告訴你：你的背後有一個發光的符號。',
+};
+const FB_TPL = {
+  doll_label: '{n} 號公仔',
+  doll_title: '{n} 號公仔',
+  doll_key: '公仔的懷裡藏著一把鑰匙。你把它拿走了。',
+  doll_empty: '公仔的懷裡什麼也沒有。',
+};
 const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000;
 const MODES = ['normal', 'night', 'tape'];
 const CHOICES = ['accept', 'refuse', 'ignore'];
@@ -152,6 +190,27 @@ class Room {
     this.choice = null;
     this.ending = false;
     this.nearby = null;
+    this.choices = {};
+    this.tellOn = false;
+    this.resetCh2();
+  }
+
+  resetCh2() {
+    this.dolls = [];
+    this.watched = [];
+    this.keys = 0;
+    this.keyTaken = {};
+    this.lastAdvance = 0;
+    this.creepAt = 0;
+    this.wasSafe = false;
+    this.jump1Done = false;
+  }
+
+  initDolls() {
+    this.dolls = dollCfg().list.map((d) => ({ id: d.id, n: d.n, x: d.x, y: d.y }));
+    this.watched = [];
+    this.creepAt = Date.now() + creepMs();
+    this.wasSafe = false;
   }
 
   // -------------------------------------------------- membership
@@ -294,7 +353,18 @@ class Room {
     this.phase = 'ch1';
     this.enterScene('carpark');
     this.lights = true;
+    this.resetCh2();
     if (withIntro) this.startCutscene('ch1_intro');
+    this.pushState();
+  }
+
+  startMall(withIntro) {
+    this.phase = 'ch2';
+    this.enterScene('mall');
+    this.lights = true;
+    this.resetCh2();
+    this.initDolls();
+    if (withIntro) this.startCutscene('ch2_intro');
     this.pushState();
   }
 
@@ -311,6 +381,12 @@ class Room {
         break;
       case 'ch1_intro':
         ls = lines(this.story, 'ch1_intro');
+        break;
+      case 'ch2_intro':
+        ls = lines(this.story, 'ch2_intro');
+        break;
+      case 'ch2_end':
+        ls = lines(this.story, 'ch2_end');
         break;
       default:
         ls = lines(this.story, 'ch1_end');
@@ -332,6 +408,9 @@ class Room {
         this.startCarpark(true);
         return;
       case 'ch1_end':
+        this.startMall(true);
+        return;
+      case 'ch2_end':
         this.phase = 'end';
         this.ending = true;
         this.sendSpecial();
@@ -363,8 +442,17 @@ class Room {
     this.timers.push({ at: Date.now() + ms, fn });
   }
 
-  toastPc(key) {
-    send(this.pc, { t: 'toast', text: this.S('toasts.' + key) });
+  toastText(key, vars) {
+    const t = this.S('toasts.' + key, FB[key]);
+    return vars ? fill(t, vars) : t;
+  }
+
+  toastPc(key, vars) {
+    send(this.pc, { t: 'toast', text: this.toastText(key, vars) });
+  }
+
+  tplText(key) {
+    return this.S('templates.' + key, FB_TPL[key]);
   }
 
   broadcast(n, text, ms) {
@@ -398,7 +486,96 @@ class Room {
     const locked = !!this.cutscene || this.busy;
     if (!locked) this.move(dt);
     this.updateZones();
+    this.updateDolls(now);
+    this.latchTell();
     this.nearby = !this.cutscene ? this.findNearby() : null;
+  }
+
+  // -------------------------------------------------- chapter 2 dolls
+
+  ch2Active() {
+    return this.phase === 'ch2' && this.scene === 'mall';
+  }
+
+  playerSafe() {
+    const sc = world.scenes.mall;
+    for (const id of dollCfg().safeZones) {
+      const z = sc.zones.find((zz) => zz.id === id);
+      if (z && inRect(this.player.x, this.player.y, z.rect)) return true;
+    }
+    return false;
+  }
+
+  // every doll not in keepIds moves one step straight toward B (stops at catchR, ignores walls)
+  advanceDolls(keepIds) {
+    const cfg = dollCfg();
+    const sc = world.scenes.mall;
+    const { x, y } = this.player;
+    for (const d of this.dolls) {
+      if (keepIds.includes(d.id)) continue;
+      const dx = x - d.x;
+      const dy = y - d.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= cfg.catchR) continue;
+      const mv = Math.min(cfg.stepPx, dist - cfg.catchR);
+      d.x = Math.max(0, Math.min(sc.w, d.x + (dx / dist) * mv));
+      d.y = Math.max(0, Math.min(sc.h, d.y + (dy / dist) * mv));
+    }
+  }
+
+  updateDolls(now) {
+    if (!this.ch2Active() || this.cutscene || this.busy) return;
+    const safe = this.playerSafe();
+    if (this.wasSafe && !safe) this.creepAt = now + creepMs();
+    this.wasSafe = safe;
+    if (now >= this.creepAt) {
+      this.creepAt = now + creepMs();
+      if (!safe) this.advanceDolls(this.watched);
+    }
+    if (safe) return;
+    const cfg = dollCfg();
+    for (const d of this.dolls) {
+      if (this.watched.includes(d.id)) continue;
+      if (Math.hypot(this.player.x - d.x, this.player.y - d.y) <= cfg.catchR + 1e-6) {
+        this.onCaught(now);
+        return;
+      }
+    }
+  }
+
+  onCaught(now) {
+    const sc = world.scenes.mall;
+    this.player.x = sc.start[0];
+    this.player.y = sc.start[1];
+    this.initDolls();
+    this.creepAt = now + creepMs();
+    this.overlay = null;
+    send(this.pc, { t: 'caught' });
+    this.toastPc('caught');
+    send(this.phone, { t: 'caught' });
+    send(this.phone, { t: 'toast', text: this.toastText('caught_ph') });
+    this.pushState();
+  }
+
+  onWatch(msg) {
+    if (!this.ch2Active() || this.cutscene || this.busy) return;
+    const id = msg.id;
+    if (typeof id !== 'string' || !this.dolls.some((d) => d.id === id)) return;
+    const cfg = dollCfg();
+    const set = this.watched.slice();
+    const i = set.indexOf(id);
+    if (i >= 0) set.splice(i, 1);
+    else {
+      set.push(id);
+      while (set.length > cfg.maxWatch) set.shift();
+    }
+    this.watched = set;
+    const now = Date.now();
+    if (now - this.lastAdvance >= minSwitchMs() && !this.playerSafe()) {
+      this.lastAdvance = now;
+      this.advanceDolls(set);
+    }
+    this.pushState();
   }
 
   move(dt) {
@@ -458,6 +635,11 @@ class Room {
         this.input = { mx: 0, my: 0 };
         this.startCutscene('ch1_end');
       }
+    } else if (this.phase === 'ch2' && this.scene === 'mall') {
+      if (this.sh.S_UP && this.zoneHit('z_up')) {
+        this.input = { mx: 0, my: 0 };
+        this.startCutscene('ch2_end');
+      }
     }
   }
 
@@ -470,6 +652,22 @@ class Room {
       if (d <= it.r && d < bd) {
         bd = d;
         best = it;
+      }
+    }
+    if (this.ch2Active()) {
+      // dynamic doll interactables: nearest wins against static ones (ties go to the doll)
+      const takeR = dollCfg().takeR;
+      for (const dl of this.dolls) {
+        const d = Math.hypot(this.player.x - dl.x, this.player.y - dl.y);
+        if (d <= takeR && d <= bd) {
+          bd = d;
+          best = {
+            id: dl.id,
+            kind: 'doll',
+            n: dl.n,
+            label: fill(this.tplText('doll_label'), { n: dl.n }),
+          };
+        }
       }
     }
     return best;
@@ -509,6 +707,7 @@ class Room {
         case 'setMode':
           if (MODES.includes(msg.mode) && this.mode !== msg.mode) {
             this.mode = msg.mode;
+            this.latchTell();
             this.pushState();
           }
           return;
@@ -516,10 +715,16 @@ class Room {
           return this.onCtl(msg);
         case 'choice':
           return this.onChoice(msg);
+        case 'watch':
+          return this.onWatch(msg);
         default:
           return;
       }
     }
+  }
+
+  latchTell() {
+    if (this.phase === 'ch2' && this.mode === 'night') this.tellOn = true;
   }
 
   onInput(msg) {
@@ -554,8 +759,51 @@ class Room {
         return;
       }
       this.overlay = { type: 'keypad', id: it.id, len: it.len, title: this.S('ui.keypadTitle') };
+    } else if (it.kind === 'doll') {
+      this.interactDoll(it);
+    } else if (it.kind === 'door') {
+      if (this.dr[it.door]) {
+        this.toastPc('already_open');
+        return;
+      }
+      this.dr[it.door] = true;
+      if (it.jumpscare && !this.jump1Done) {
+        this.jump1Done = true;
+        send(this.pc, { t: 'jumpscare', kind: 'doll_face', ms: 900 });
+        this.toastPc('jumpscare1');
+        send(this.phone, { t: 'vibrate', pattern: [200, 80, 200, 80, 400] });
+      }
+    } else if (it.kind === 'lock') {
+      const need = dollCfg().keysNeeded;
+      if (this.sh[it.shutter]) {
+        this.toastPc('already_open');
+        return;
+      }
+      if (this.keys >= need) {
+        this.sh[it.shutter] = true;
+        this.toastPc('lock_open');
+      } else {
+        this.toastPc('lock_need_keys', { have: this.keys, need });
+        return;
+      }
     }
     this.pushState();
+  }
+
+  interactDoll(it) {
+    if (!this.watched.includes(it.id)) {
+      this.toastPc('doll_unwatched');
+      return;
+    }
+    const title = fill(this.tplText('doll_title'), { n: it.n });
+    if (dollCfg().keyDolls.includes(it.id) && !this.keyTaken[it.id]) {
+      this.keyTaken[it.id] = true;
+      this.keys += 1;
+      this.overlay = { type: 'inspect', title, text: fill(this.tplText('doll_key'), { n: it.n }) };
+      this.toastPc('key_taken');
+    } else {
+      this.overlay = { type: 'inspect', title, text: fill(this.tplText('doll_empty'), { n: it.n }) };
+    }
   }
 
   onSubmit(msg) {
@@ -607,6 +855,13 @@ class Room {
   }
 
   onChoice(msg) {
+    if (msg.id === 'tell_b') {
+      if (!this.tellOn || this.choices.tell_b || !TELL_CHOICES.includes(msg.choice)) return;
+      this.choices.tell_b = msg.choice;
+      if (msg.choice === 'tell') this.toastPc('tell_b_told');
+      this.pushState();
+      return;
+    }
     if (!this.specialSent || this.choice) return;
     if (msg.id !== 'special_demo' || !CHOICES.includes(msg.choice)) return;
     this.choice = msg.choice;
@@ -628,6 +883,24 @@ class Room {
         this.startCarpark(false);
         break;
       }
+      case 'skipToCh2': {
+        this.timers = [];
+        this.busy = false;
+        if (this.cutscene) {
+          this.cutscene = null;
+          send(this.phone, { t: 'cutscene', active: false });
+        }
+        this.bc1Done = true;
+        this.ending = false;
+        this.startMall(false);
+        break;
+      }
+      case 'giveKeys':
+        if (!this.ch2Active()) return;
+        this.keys = dollCfg().keysNeeded;
+        for (const id of dollCfg().keyDolls) this.keyTaken[id] = true;
+        this.pushState();
+        break;
       case 'special':
         this.sendSpecial();
         this.pushState();
@@ -654,7 +927,11 @@ class Room {
   // -------------------------------------------------- state payloads
 
   objectiveB() {
-    if (this.phase === 'end') return this.S('objectives.ch1_done');
+    if (this.phase === 'end') return this.S('objectives.ch2_done');
+    if (this.phase === 'ch2') {
+      if (this.sh.S_UP) return this.S('objectives.ch2_b_open');
+      return this.S(this.keys >= dollCfg().keysNeeded ? 'objectives.ch2_b_lock' : 'objectives.ch2_b');
+    }
     if (this.phase === 'ch1') return this.S(this.dr.D_GEN ? 'objectives.ch1_b_open' : 'objectives.ch1_b');
     if (this.dr.D_SEC) return this.S('objectives.lobby_b_code');
     if (this.sh.S1) return this.S('objectives.lobby_b_shutter');
@@ -662,7 +939,8 @@ class Room {
   }
 
   objectiveA() {
-    if (this.phase === 'end') return this.S('objectives.ch1_done');
+    if (this.phase === 'end') return this.S('objectives.ch2_done');
+    if (this.phase === 'ch2') return this.S('objectives.ch2_a');
     if (this.phase === 'ch1') return this.S('objectives.ch1_a');
     return this.S('objectives.lobby_a');
   }
@@ -693,7 +971,15 @@ class Room {
         ? { id: this.cutscene.id, idx: this.cutscene.idx, lines: this.cutscene.lines, titleCard: this.cutscene.titleCard }
         : null,
       ending,
+      dolls: this.ch2Active() ? this.dolls.map((d) => ({ id: d.id, n: d.n, x: r1(d.x), y: r1(d.y) })) : [],
+      keys: this.keys,
+      keysNeeded: dollCfg().keysNeeded,
     };
+  }
+
+  inBlind() {
+    const sc = this.sc();
+    return !!sc.blind && sc.blind.some((rc) => inRect(this.player.x, this.player.y, rc));
   }
 
   phEntities() {
@@ -707,7 +993,12 @@ class Room {
       return out;
     }
     const night = this.mode === 'night';
-    out.push({ kind: 'player', x: r1(this.player.x), y: r1(this.player.y) });
+    const blind = this.inBlind();
+    if (!blind) out.push({ kind: 'player', x: r1(this.player.x), y: r1(this.player.y) });
+    if (this.scene === 'mall') {
+      const wset = this.watched;
+      for (const d of this.dolls) out.push({ kind: 'doll', id: d.id, n: d.n, x: r1(d.x), y: r1(d.y), watched: wset.includes(d.id) });
+    }
     if (this.scene === 'lobby') {
       for (const p of sc.plaques) out.push({ kind: 'plaque', id: p.id, mark: p.mark, digit: p.digit, x: p.x, y: p.y });
     }
@@ -719,7 +1010,7 @@ class Room {
         if (d.kind === 'chalk_circle') out.push({ kind: 'glyph_eye', x: d.x, y: d.y, r: d.r });
         else if (d.kind === 'chalk_line') out.push({ kind: 'glyph_eye', x: d.x + d.w / 2, y: d.y + d.h / 2, r: d.w / 2 });
       }
-      if (this.phase === 'ch1' || this.phase === 'end') {
+      if (!blind && (this.phase === 'ch1' || this.phase === 'ch2' || this.phase === 'end')) {
         out.push({ kind: 'glyph_mark', x: r1(this.player.x), y: r1(this.player.y) });
       }
     }
@@ -748,6 +1039,20 @@ class Room {
       shutters: Object.keys(this.sh).map((id) => ({ id, open: this.sh[id] })),
       doors: Object.keys(this.dr).map((id) => ({ id, open: this.dr[id] })),
       lights: this.lights,
+      watch: { max: dollCfg().maxWatch, ids: this.ch2Active() ? this.watched.slice() : [], cooldownMs: minSwitchMs() },
+      prompt: this.promptMsg(),
+    };
+  }
+
+  promptMsg() {
+    if (this.phase !== 'ch2' || !this.tellOn || this.choices.tell_b) return null;
+    return {
+      id: 'tell_b',
+      text: this.S('prompts.tell_b.text', '你在夜視畫面中看見了他背後發光的符號。要告訴他嗎？'),
+      choices: [
+        { id: 'tell', label: this.S('prompts.tell_b.choices.tell', '告訴他') },
+        { id: 'hide', label: this.S('prompts.tell_b.choices.hide', '瞞著他') },
+      ],
     };
   }
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-HK">
+<html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -16,7 +16,7 @@
     <span class="ph-spacer"></span>
     <button id="devBtn" class="ph-devbtn" hidden>DEV</button>
   </header>
-  <div id="objWrap"><span class="ph-lab" id="objLab">而家要做</span><span id="objective"></span></div>
+  <div id="objWrap"><span class="ph-lab" id="objLab">目前任務</span><span id="objective"></span></div>
 
   <main id="cctv">
     <canvas id="cctvCanvas"></canvas>
@@ -31,6 +31,10 @@
   </nav>
 
   <section id="controlsWrap">
+    <div id="watchInfo" hidden>
+      <div class="wi-row"><span id="watchLabel" class="wi-label"></span><span id="watchDots" class="wi-dots"></span></div>
+      <div id="watchHint" class="wi-hint"></div>
+    </div>
     <div class="ph-hd" id="ctlLab">控制</div>
     <div id="controls"></div>
   </section>
@@ -38,9 +42,9 @@
 
 <div id="subtitle" hidden></div>
 
-<div id="waiting" class="ph-full" hidden><div><div class="ph-spin"></div><div id="waitingText">已連線，等 PC 開始</div></div></div>
+<div id="waiting" class="ph-full" hidden><div><div class="ph-spin"></div><div id="waitingText">已連線，等待 PC 開始</div></div></div>
 
-<div id="watch" class="ph-full" hidden><div><div class="ph-eye">◉</div><div id="watchText">請睇 monitor</div></div></div>
+<div id="watch" class="ph-full" hidden><div><div class="ph-eye">◉</div><div id="watchText">請看電腦畫面</div></div></div>
 
 <div id="special" class="ph-full" hidden>
   <div class="sp-box">
@@ -50,6 +54,16 @@
     <div id="spChoices" class="sp-choices"></div>
   </div>
 </div>
+
+<div id="prompt" class="ph-full" hidden>
+  <div class="pr-box">
+    <div id="prTitle" class="pr-hd">選擇</div>
+    <div id="prText" class="pr-text"></div>
+    <div id="prChoices" class="pr-choices"></div>
+  </div>
+</div>
+
+<div id="flash" hidden></div>
 
 <div id="join" class="ph-full" hidden>
   <form id="joinForm" class="ph-join" autocomplete="off">
@@ -64,10 +78,13 @@
   <div class="ph-hd" id="devTitle">開發面板</div>
   <button class="pbtn" data-dev="skipToCh1">skipToCh1</button>
   <button class="pbtn" data-dev="special">special</button>
+  <button class="pbtn" data-dev="skipToCh2">skipToCh2</button>
+  <button class="pbtn" data-dev="giveKeys">giveKeys</button>
   <button class="pbtn" data-dev="reset">reset</button>
 </div>
 
 <script src="/audio.js"></script>
+<script src="/assets.js"></script>
 <script src="/phone.js"></script>
 </body>
 </html>

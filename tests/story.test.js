@@ -25,21 +25,31 @@ const strKeys = [
   'pcKeyHelp', 'phoneJoinTitle', 'phoneConnecting', 'phoneWaitStart', 'phoneControls', 'phoneObjective',
   'phoneWatchMonitor', 'camOffline', 'interactPrompt', 'keypadTitle', 'keypadOk', 'keypadWrong', 'close',
   'cutsceneNext', 'endTitle', 'endBody', 'debriefTitle', 'devPanel',
+  'hudKeys', 'phoneWatch', 'phoneWatchHint', 'phonePromptTitle',
 ].map((k) => 'ui.' + k).concat([
   'ui.modes.normal', 'ui.modes.night', 'ui.modes.tape',
   'ui.debrief.accept', 'ui.debrief.refuse', 'ui.debrief.ignore', 'ui.debrief.none',
   'title_card.title', 'title_card.line', 'broadcast1', 'broadcast_test',
   'objectives.lobby_b', 'objectives.lobby_b_shutter', 'objectives.lobby_b_code', 'objectives.lobby_a',
   'objectives.ch1_b', 'objectives.ch1_a', 'objectives.ch1_b_open', 'objectives.ch1_done',
+  'objectives.ch2_b', 'objectives.ch2_b_lock', 'objectives.ch2_b_open', 'objectives.ch2_a', 'objectives.ch2_done',
+  'toasts.caught', 'toasts.caught_ph', 'toasts.doll_unwatched', 'toasts.key_taken', 'toasts.lock_open',
+  'toasts.lock_need_keys', 'toasts.jumpscare1', 'toasts.tell_b_told',
+  'notes.n_diary.title', 'notes.n_diary.text', 'notes.n_notice.title', 'notes.n_notice.text',
+  'notes.n_ledger.title', 'notes.n_ledger.text',
+  'templates.doll_label', 'templates.doll_title', 'templates.doll_key', 'templates.doll_empty',
+  'prompts.tell_b.text', 'prompts.tell_b.choices.tell', 'prompts.tell_b.choices.hide',
   'toasts.code_ok', 'toasts.code_wrong', 'toasts.shutter_open', 'toasts.shutter_closed', 'toasts.already_open',
   'toasts.light_on', 'toasts.light_off',
   'notes.desk_note.title', 'notes.desk_note.text', 'templates.plate',
   'special.text', 'special.choices.accept', 'special.choices.refuse', 'special.choices.ignore',
 ]);
+const LINES = ['intro', 'title_lines', 'ch1_intro', 'ch1_end', 'ch2_intro', 'ch2_end'];
 strKeys.forEach((k) => check('string: ' + k, isStr(get(k))));
-['ui', 'ui.modes', 'ui.debrief', 'title_card', 'objectives', 'toasts', 'notes', 'notes.desk_note', 'templates', 'special', 'special.choices']
+['ui', 'ui.modes', 'ui.debrief', 'title_card', 'objectives', 'toasts', 'notes', 'notes.desk_note', 'notes.n_diary',
+  'notes.n_notice', 'notes.n_ledger', 'templates', 'special', 'special.choices', 'prompts', 'prompts.tell_b', 'prompts.tell_b.choices']
   .forEach((k) => check('object: ' + k, isObj(get(k))));
-['intro', 'title_lines', 'ch1_intro', 'ch1_end'].forEach((k) => check('lines: ' + k, isLines(get(k))));
+LINES.forEach((k) => check('lines: ' + k, isLines(get(k))));
 
 // --- specifics
 const plate = get('templates.plate') || '';
@@ -47,6 +57,32 @@ const plate = get('templates.plate') || '';
 check('ui.interactPrompt has {label}', (get('ui.interactPrompt') || '').includes('{label}'));
 check('broadcast1 is the closing announcement', (get('broadcast1') || '').includes('商場即將關門'));
 check('special mentions 司閘', (get('special.text') || '').includes('司閘'));
+check('ch2_intro has 8-10 lines', (get('ch2_intro') || []).length >= 8 && (get('ch2_intro') || []).length <= 10);
+check('ch2_end has 6-8 lines', (get('ch2_end') || []).length >= 6 && (get('ch2_end') || []).length <= 8);
+check('ui.hudKeys has {have} {need}', ['{have}', '{need}'].every((p) => (get('ui.hudKeys') || '').includes(p)));
+check('ui.phoneWatch has {n} {max}', ['{n}', '{max}'].every((p) => (get('ui.phoneWatch') || '').includes(p)));
+check('toasts.lock_need_keys has {have} {need}', ['{have}', '{need}'].every((p) => (get('toasts.lock_need_keys') || '').includes(p)));
+check('templates.doll_label has {n}', (get('templates.doll_label') || '').includes('{n}'));
+check('templates.doll_title has {n}', (get('templates.doll_title') || '').includes('{n}'));
+check('endTitle is to-be-continued', (get('ui.endTitle') || '').includes('未完待續'));
+check('endBody mentions stairs', (get('ui.endBody') || '').includes('樓梯'));
+// ch2 notes: each names exactly one key doll; together exactly 三號/七號/十一號
+const noteIds = ['n_diary', 'n_notice', 'n_ledger'];
+const noteTexts = noteIds.map((id) => get('notes.' + id + '.text') || '');
+check('n_notice mentions 七樓自修室', noteTexts[1].includes('七樓自修室'));
+check('n_notice mentions power cut', noteTexts[1].includes('停電'));
+check('n_notice mentions evacuation', noteTexts[1].includes('疏散'));
+check('n_diary mentions 二零零六', noteTexts[0].includes('二零零六'));
+['三號', '七號', '十一號'].forEach((n) => {
+  check('exactly one note names ' + n, noteTexts.filter((x) => x.includes(n)).length === 1);
+});
+noteTexts.forEach((x, i) => {
+  const found = (x.match(/(?:十一|十二|十|[一二三四五六七八九])號/g) || []);
+  check('note ' + noteIds[i] + ' names exactly one doll numeral', found.length === 1, found.join(','));
+  check('note ' + noteIds[i] + ' <= 6 lines', x.split('\n').length <= 6);
+});
+check('three notes name three distinct numerals', new Set(noteTexts.map((x) => (x.match(/(?:十一|十二|十|[一二三四五六七八九])號/) || [''])[0])).size === 3);
+check('tell_b text speaks of B', (get('prompts.tell_b.text') || '').includes('B'));
 check('special mentions 選擇', (get('special.text') || '').includes('選擇'));
 
 // --- scan every string
@@ -66,10 +102,10 @@ all.forEach(([p, s]) => {
   check('no ascii digits in ' + p, !/[0-9]/.test(s), s);
 });
 // cutscene lines are concise
-['intro', 'title_lines', 'ch1_intro', 'ch1_end'].forEach((k) => (get(k) || []).forEach((l, i) =>
+LINES.forEach((k) => (get(k) || []).forEach((l, i) =>
   check('line length <=40 ' + k + '[' + i + ']', [...l.text].length <= 40, l.text)));
 // who values
-['intro', 'title_lines', 'ch1_intro', 'ch1_end'].forEach((k) => (get(k) || []).forEach((l, i) =>
+LINES.forEach((k) => (get(k) || []).forEach((l, i) =>
   check('who valid ' + k + '[' + i + ']', ['', 'A', 'B', '廣播'].includes(l.who), l.who)));
 
 // --- syntax checks

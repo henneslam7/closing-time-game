@@ -10,6 +10,8 @@
       phoneControls: '控制', phoneObjective: '目前任務', phoneWatchMonitor: '請看電腦畫面',
       phoneRecorded: '已記錄', phoneJoinGo: '連線', phoneRoomNotFound: '找不到這個房間，請再試一次',
       phoneUnknownNumber: '未知號碼', phoneSender: '司閘',
+      phoneWatch: '監視 {n}/{max}', phoneWatchHint: '點選畫面中的公仔，即可盯住它，被盯住的公仔不會移動。最多同時盯住兩個。',
+      phonePromptTitle: '請做出選擇',
       modes: { normal: '普通', night: '夜視', tape: '錄影帶' }, camOffline: '訊號中斷', devPanel: '開發面板'
     }
   };
@@ -48,6 +50,7 @@
   var specialSeen = {}, specialLocalChosen = null;
   var worldRects = null; // {scene:{shutters:{id:rect}, doors:{id:rect}}} — geometry only
   var subTimer = null, toastTimer = null;
+  var promptLocal = {}, promptRecTimer = null, renderedPrompt = null;
 
   window.__ph = {
     get state() { return { ph: ph, phscene: phscene, lobby: lobby, welcome: welcome, cutscene: cutsceneActive, room: room }; },
@@ -98,6 +101,7 @@
       case 'ph': onPh(m); break;
       case 'special': handleSpecialArrival(m); if (ph) { ph.special = ph.special || { id: m.id, text: m.text, choices: m.choices }; } refreshOverlays(); break;
       case 'vibrate': if (Array.isArray(m.pattern)) vib(m.pattern); break;
+      case 'caught': onCaught(); break;
       case 'broadcast': showSubtitle(m.text, m.ms || 3000); vib([300, 100, 300]); break;
       case 'toast': showToast(m.text); break;
       case 'cutscene':
@@ -116,7 +120,7 @@
     if (firstScene) { buildControls(true); }
     $('objective').textContent = m.objective || '';
     if (m.special && !m.chosen) handleSpecialArrival(m.special);
-    updateModes(); buildControls(false); refreshOverlays();
+    updateModes(); buildControls(false); updateWatchInfo(); refreshOverlays();
   }
 
   // ------------------------------------------------------------------ UI: overlays
@@ -140,7 +144,10 @@
     var sp = ph && ph.special && !ph.chosen && !specialLocalChosen;
     if (sp) renderSpecial(ph.special);
     $('special').hidden = !sp;
-    var rec = !!(ph && (ph.chosen || specialLocalChosen));
+    var pr = ph && ph.prompt && !promptLocal[ph.prompt.id];
+    if (pr) renderPrompt(ph.prompt);
+    $('prompt').hidden = !pr;
+    var rec = !!(ph && (ph.chosen || specialLocalChosen)) || !!promptRecTimer;
     $('recorded').hidden = !rec;
     if (rec) $('recorded').textContent = S('ui.phoneRecorded', '已記錄');
   }
@@ -164,6 +171,53 @@
       });
       box.appendChild(b);
     });
+  }
+
+  function renderPrompt(pr) {
+    var key = pr.id + '|' + pr.text;
+    if (renderedPrompt === key) return;
+    renderedPrompt = key;
+    $('prTitle').textContent = S('ui.phonePromptTitle', '請做出選擇');
+    $('prText').textContent = pr.text || '';
+    var box = $('prChoices'); box.innerHTML = '';
+    (pr.choices || []).forEach(function (c) {
+      var b = document.createElement('button');
+      b.className = 'pbtn'; b.textContent = c.label || c.id; b.setAttribute('data-choice', c.id);
+      b.addEventListener('click', function () {
+        sfx('click');
+        promptLocal[pr.id] = c.id;
+        send({ t: 'choice', id: pr.id, choice: c.id });
+        $('prompt').hidden = true;
+        clearTimeout(promptRecTimer);
+        promptRecTimer = setTimeout(function () { promptRecTimer = null; refreshOverlays(); }, 2500);
+        refreshOverlays();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function onCaught() {
+    vib([400, 100, 400]);
+    if (window.Sfx && typeof window.Sfx.caught === 'function') sfx('caught'); else sfx('bad');
+    var f = $('flash'); f.hidden = true; void f.offsetWidth; f.hidden = false;
+    setTimeout(function () { f.hidden = true; }, 700);
+  }
+
+  // power indicator + hint (mall only)
+  function updateWatchInfo() {
+    var inMall = !!(ph && ph.scene === 'mall');
+    var box = $('watchInfo');
+    box.hidden = !inMall;
+    if (!inMall) return;
+    var w = ph.watch || {}, max = w.max || 2, n = (w.ids || []).length;
+    $('watchLabel').textContent = S('ui.phoneWatch', '監視 {n}/{max}').replace('{n}', n).replace('{max}', max);
+    var dots = $('watchDots');
+    if (dots.childNodes.length !== max) {
+      dots.innerHTML = '';
+      for (var i = 0; i < max; i++) { var d = document.createElement('span'); d.className = 'wi-dot'; dots.appendChild(d); }
+    }
+    for (var k = 0; k < max; k++) dots.childNodes[k].classList.toggle('on', k < n);
+    $('watchHint').textContent = S('ui.phoneWatchHint', '點選畫面中的公仔，即可盯住它，被盯住的公仔不會移動。最多同時盯住兩個。');
   }
 
   function handleSpecialArrival(sp) {
@@ -294,13 +348,42 @@
     }
     return out;
   }
+  // convert a tap in tile `tl` to world coords (same maths as drawCam)
+  function camLayout(cam, w, h) {
+    var r = cam.rect, sc = Math.min(w / r[2], h / r[3]), vw = r[2] * sc, vh = r[3] * sc;
+    return { r: r, sc: sc, vw: vw, vh: vh, ox: (w - vw) / 2, oy: (h - vh) / 2 };
+  }
+  function dollAt(tl, x, y) {
+    if (!ph || ph.scene !== 'mall' || !phscene.cameras) return null;
+    var cam = phscene.cameras[tl.i]; if (!cam) return null;
+    var L = camLayout(cam, tl.w, tl.h), lx = x - tl.x - L.ox, ly = y - tl.y - L.oy;
+    if (lx < 0 || ly < 0 || lx > L.vw || ly > L.vh) return null;
+    var wx = L.r[0] + lx / L.sc, wy = L.r[1] + ly / L.sc;
+    // hit radius: 28 world px, but never smaller than ~20 css px (touch-friendly on small tiles)
+    var rad = Math.max(28, 20 / L.sc), best = null, bd = 1e9;
+    ((ph.entities) || []).forEach(function (e, i) {
+      if (e.kind !== 'doll') return;
+      var s = smooth['doll' + e.id], ex = s ? s.x : e.x, ey = s ? s.y : e.y;
+      // doll body sits above its feet anchor: test against the body centre
+      var d = Math.min(Math.hypot(ex - wx, ey - wy), Math.hypot(ex - wx, ey - 24 - wy));
+      if (d <= rad && d < bd) { bd = d; best = e; }
+    });
+    return best;
+  }
   canvas.addEventListener('click', function (e) {
     if (!phscene) return;
     var r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    if (enlarged != null) { enlarged = null; sfx('click'); return; }
     var t = tileRects();
     for (var k = 0; k < t.length; k++) {
-      if (x >= t[k].x && x <= t[k].x + t[k].w && y >= t[k].y && y <= t[k].y + t[k].h) { enlarged = t[k].i; sfx('click'); return; }
+      if (x >= t[k].x && x <= t[k].x + t[k].w && y >= t[k].y && y <= t[k].y + t[k].h) {
+        var d = dollAt(t[k], x, y);
+        if (d) { sfx('click'); vib(15); send({ t: 'watch', id: d.id }); return; }
+        break;
+      }
+    }
+    if (enlarged != null) { enlarged = null; sfx('click'); return; }
+    for (var k2 = 0; k2 < t.length; k2++) {
+      if (x >= t[k2].x && x <= t[k2].x + t[k2].w && y >= t[k2].y && y <= t[k2].y + t[k2].h) { enlarged = t[k2].i; sfx('click'); return; }
     }
   });
 
@@ -377,15 +460,26 @@
   function drawWorld(g, mode, t, sc, view) {
     var P = PAL[mode] || PAL.normal;
     var W = phscene.w || 960, H = phscene.h || 640, theme = phscene.theme || phscene.id;
+    var bgId = 'bg_' + (phscene.id || theme), hasBg = hasAsset(bgId);
+    var carpark = theme === 'carpark';
+    if (hasBg) {
+      drawBg(g, bgId, mode, W, H);
+      if (carpark && hasAsset('car')) (phscene.walls || []).forEach(function (w) { if (w[2] === 100 && w[3] === 52) Assets.sprite(g, 'car', w[0] + 50, w[1] + 26); });
+    } else {
     g.fillStyle = P.floor; g.fillRect(0, 0, W, H);
     g.lineWidth = 1 / sc;
     // floor texture
     g.strokeStyle = P.floor2; g.beginPath();
-    var step = theme === 'lobby' ? 80 : 120;
+    var step = theme === 'lobby' ? 80 : theme === 'mall' ? 60 : 120;
     for (var x = 0; x <= W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); }
     for (var y = 0; y <= H; y += step) { g.moveTo(0, y); g.lineTo(W, y); }
     g.stroke();
-    if (theme === 'carpark') {
+    if (theme === 'mall') {
+      g.fillStyle = P.floor2; g.globalAlpha = .45;
+      for (var cx = 0; cx < W; cx += step) for (var cy = 0; cy < H; cy += step) if (((cx / step) + (cy / step)) % 2 === 0) g.fillRect(cx, cy, step, step);
+      g.globalAlpha = 1;
+    }
+    if (carpark) {
       g.strokeStyle = mode === 'normal' ? 'rgba(190,170,70,.38)' : mode === 'night' ? 'rgba(80,200,110,.22)' : 'rgba(210,170,90,.3)';
       g.lineWidth = 3 / sc; g.beginPath();
       for (var bx = 90; bx <= 830; bx += 200) { g.moveTo(bx, 380); g.lineTo(bx, 470); g.moveTo(bx, 120); g.lineTo(bx, 150); }
@@ -395,23 +489,44 @@
     var decor = phscene.decor || [];
     decor.forEach(function (d, i) { drawDecor(g, d, P, mode, sc, i); });
     // walls
-    var carpark = theme === 'carpark';
     (phscene.walls || []).forEach(function (w, i) {
       if (carpark && w[2] === 100 && w[3] === 52) { drawCar(g, w, P, sc, i); return; }
       g.fillStyle = P.wall; g.fillRect(w[0], w[1], w[2], w[3]);
       g.strokeStyle = P.wallLn; g.lineWidth = 2 / sc; g.stroke(roughRect(w[0], w[1], w[2], w[3], 3, 2));
     });
+    }
     // shutters & doors
     ((ph && ph.shutters) || []).forEach(function (s) { drawGate(g, rectFor('shutters', s), !!s.open, true, P, sc); });
     ((ph && ph.doors) || []).forEach(function (d) { drawGate(g, rectFor('doors', d), !!d.open, false, P, sc); });
     // entities
     var ents = (ph && ph.entities) || [];
-    var order = { tape_box: 0, glyph_eye: 1, plaque: 2, glyph_digit: 3, tape_text: 3, player: 4, glyph_mark: 5, shadow: 6 };
-    ents.map(function (e, i) { return [e, i]; }).sort(function (a, b) { return (order[a[0].kind] || 0) - (order[b[0].kind] || 0); })
+    var order = { tape_box: 0, glyph_eye: 1, plaque: 2, glyph_digit: 3, tape_text: 3, doll: 3.5, player: 4, glyph_mark: 5, shadow: 6 };
+    ents.map(function (e, i) { return [e, i]; }).sort(function (a, b) { return ((order[a[0].kind] || 0) - (order[b[0].kind] || 0)) || (a[0].kind === 'doll' ? a[0].y - b[0].y : 0); })
       .forEach(function (p) { drawEntity(g, p[0], p[1], P, mode, t, sc); });
   }
 
+  function hasAsset(id) { try { return !!(window.Assets && Assets.has && Assets.has(id)); } catch (e) { return false; } }
+  // background art: world-sized image; mode colouring is done with blend ops (no ctx.filter, for old Safari)
+  function drawBg(g, id, mode, W, H) {
+    g.save();
+    g.beginPath(); g.rect(0, 0, W, H); g.clip();
+    Assets.draw(g, id, 0, 0, W, H);
+    if (mode === 'night') {
+      g.globalCompositeOperation = 'saturation'; g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = '#5dff86'; g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(0,12,2,.28)'; g.fillRect(0, 0, W, H);
+    } else if (mode === 'tape') {
+      g.globalCompositeOperation = 'saturation'; g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = '#e8b878'; g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(30,15,0,.18)'; g.fillRect(0, 0, W, H);
+    } else {
+      g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(8,14,22,.22)'; g.fillRect(0, 0, W, H);
+    }
+    g.restore();
+  }
+
   function drawCar(g, w, P, sc, i) {
+    if (hasAsset('car')) { Assets.sprite(g, 'car', w[0] + w[2] / 2, w[1] + w[3] / 2); return; }
     g.fillStyle = P.wall; g.fillRect(w[0], w[1], w[2], w[3]);
     g.strokeStyle = P.wallLn; g.lineWidth = 2 / sc; g.stroke(roughRect(w[0], w[1], w[2], w[3], 3, 2));
     g.fillStyle = P.decor; g.fillRect(w[0] + 22, w[1] + 7, 50, w[3] - 14);
@@ -430,6 +545,18 @@
     } else if (d.kind === 'room' && d.rect) {
       var m = d.rect; g.strokeStyle = P.wallLn; g.setLineDash([10 / sc, 8 / sc]); g.globalAlpha = .6; g.stroke(roughRect(m[0] + 4, m[1] + 4, m[2] - 8, m[3] - 8, 2, 1)); g.setLineDash([]); g.globalAlpha = 1;
       if (d.label) { g.fillStyle = P.ink; g.globalAlpha = .55; g.font = '16px ' + FONT_HAND; g.textAlign = 'center'; g.fillText(d.label, m[0] + m[2] / 2, m[1] + m[3] / 2); g.globalAlpha = 1; }
+    } else if (d.kind === 'rolldown' && d.rect) {
+      var rd = d.rect; g.fillStyle = P.wall; g.fillRect(rd[0], rd[1], rd[2], rd[3]);
+      g.strokeStyle = P.wallLn; g.stroke(roughRect(rd[0], rd[1], rd[2], rd[3], 2, 2));
+      g.globalAlpha = .55; g.lineWidth = 1.2 / sc; g.beginPath();
+      for (var ry = rd[1] + 4; ry < rd[1] + rd[3] - 1; ry += 4) { g.moveTo(rd[0] + 2, ry); g.lineTo(rd[0] + rd[2] - 2, ry); }
+      g.stroke(); g.globalAlpha = 1;
+    } else if (d.kind === 'signboard' && d.text) {
+      var fz = 15; g.font = fz + 'px ' + FONT_HAND;
+      var sw = Math.max(40, g.measureText(d.text).width + 16), sh = 24, sx = d.x - sw / 2, sy = d.y - sh / 2;
+      g.fillStyle = P.paper; g.globalAlpha = .85; g.fillRect(sx, sy, sw, sh); g.globalAlpha = 1;
+      g.strokeStyle = P.wallLn; g.lineWidth = 2 / sc; g.stroke(roughRect(sx, sy, sw, sh, 2, 2));
+      g.fillStyle = P.paperInk; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(d.text, d.x, d.y + 1);
     } else if (d.kind === 'chalk_line') {
       g.strokeStyle = P.chalk; g.lineWidth = 3 / sc; var cr = rng(7 + i);
       g.beginPath(); g.moveTo(d.x, d.y + d.h / 2);
@@ -479,6 +606,7 @@
     switch (e.kind) {
       case 'player': {
         var p = sm('player' + idx, e.x, e.y);
+        if (window.Assets && Assets.sprite(g, 'player_b', p.x, p.y)) break;
         g.save(); g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(p.x + 2, p.y + 4, 15, 11, 0, 0, 6.3); g.fill();
         g.fillStyle = mode === 'night' ? '#6dff9a' : '#d6dee4'; g.strokeStyle = '#05080a'; g.lineWidth = 2 / sc;
         g.beginPath(); g.ellipse(p.x, p.y + 2, 14, 9, 0, 0, 6.3); g.fill(); g.stroke();
@@ -523,6 +651,7 @@
         g.fillStyle = mode === 'night' ? '#cfc' : '#ddd'; g.fillRect(s.x + dx - 5, s.y - 98, 3, 3); g.fillRect(s.x + dx + 2, s.y - 98, 3, 3);
         break;
       }
+      case 'doll': drawDoll(g, e, P, mode, t, sc); break;
       case 'tape_box': {
         var rr = e.rect; if (!rr) break;
         g.save(); g.strokeStyle = P.glow; g.fillStyle = 'rgba(230,190,120,.08)'; g.lineWidth = 2.5 / sc;
@@ -535,6 +664,40 @@
         g.shadowColor = P.glow; g.shadowBlur = 5 * sc * dpr; g.fillText(e.text || '', e.x, e.y); g.restore(); break;
       }
     }
+  }
+
+  function drawDoll(g, e, P, mode, t, sc) {
+    var p = sm('doll' + e.id, e.x, e.y), x = p.x, y = p.y, w = !!e.watched, night = mode === 'night';
+    var body = w ? (night ? '#c9ffd9' : '#f1efe2') : (night ? '#1d5a30' : '#6e655a');
+    var face = w ? (night ? '#eafff0' : '#fffaf0') : (night ? '#2c7a44' : '#8f867a');
+    var edge = w ? '#ffffff' : '#0a0c0e';
+    g.save();
+    g.fillStyle = 'rgba(0,0,0,.4)'; g.beginPath(); g.ellipse(x, y + 1, 17, 6, 0, 0, 6.3); g.fill();
+    if (w) { g.shadowColor = night ? '#7dff9a' : '#cfe6ff'; g.shadowBlur = 16 * sc * dpr; }
+    if (!(window.Assets && Assets.sprite(g, 'doll', x, y, { alpha: w ? 1 : .8 }))) {
+      g.lineWidth = 2 / sc; g.strokeStyle = edge; g.fillStyle = body;
+      // legs + body + arms
+      g.fillRect(x - 9, y - 12, 7, 12); g.fillRect(x + 2, y - 12, 7, 12);
+      g.beginPath(); g.moveTo(x - 11, y - 14); g.lineTo(x + 11, y - 14); g.lineTo(x + 8, y - 38); g.lineTo(x - 8, y - 38); g.closePath(); g.fill(); g.stroke();
+      g.fillRect(x - 19, y - 36, 8, 20); g.fillRect(x + 11, y - 36, 8, 20);
+      // head
+      g.fillStyle = face; g.beginPath(); g.arc(x, y - 48, 11, 0, 6.3); g.fill(); g.stroke();
+      g.shadowBlur = 0; g.fillStyle = w ? '#111' : '#0a0a0a';
+      g.fillRect(x - 5, y - 51, 3, 3); g.fillRect(x + 2, y - 51, 3, 3);
+    }
+    g.restore();
+    if (w) {
+      // frozen ring + eye mark
+      g.save(); g.strokeStyle = night ? '#7dff9a' : '#cfe6ff'; g.lineWidth = 3 / sc; g.shadowColor = g.strokeStyle; g.shadowBlur = 10 * sc * dpr;
+      g.beginPath(); g.ellipse(x, y + 1, 27, 11, 0, 0, 6.3); g.stroke(); g.restore();
+      drawEye(g, x, y - 70, 10, night ? '#7dff9a' : '#ffffff', sc, t);
+    }
+    // number tag
+    var fz = Math.max(14, Math.min(24, 12 / sc)), tw = fz * (String(e.n).length > 1 ? 1.5 : 1.15), th = fz * 1.2, ty = y + 9 + th / 2;
+    g.save(); g.fillStyle = w ? '#f5f1e0' : 'rgba(10,12,14,.82)'; g.strokeStyle = w ? '#fff' : P.wallLn; g.lineWidth = 1.5 / sc;
+    g.fillRect(x - tw / 2, ty - th / 2, tw, th); g.strokeRect(x - tw / 2, ty - th / 2, tw, th);
+    g.fillStyle = w ? '#111' : P.ink; g.font = 'bold ' + fz + 'px "Courier New",monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(String(e.n), x, ty + 1); g.restore();
   }
 
   // ---- per-tile OSD + effects
@@ -560,7 +723,7 @@
   function drawCam(g, cam, w, h, mode, t, fs) {
     var P = PAL[mode] || PAL.normal, r = cam.rect;
     g.fillStyle = P.bg; g.fillRect(0, 0, w, h);
-    var sc = Math.min(w / r[2], h / r[3]), vw = r[2] * sc, vh = r[3] * sc, ox = (w - vw) / 2, oy = (h - vh) / 2;
+    var L = camLayout(cam, w, h), sc = L.sc, vw = L.vw, vh = L.vh, ox = L.ox, oy = L.oy;
     g.save(); g.beginPath(); g.rect(ox, oy, vw, vh); g.clip();
     g.translate(ox - r[0] * sc, oy - r[1] * sc); g.scale(sc, sc);
     g.beginPath(); g.rect(r[0], r[1], r[2], r[3]); g.clip();
@@ -641,6 +804,7 @@
     $('watchText').textContent = S('ui.phoneWatchMonitor');
   }).catch(function () {});
   loadWorld();
+  try { if (window.Assets) Assets.load(); } catch (e) {}
   $('roomCode').textContent = room || '----';
   $('watchText').textContent = S('ui.phoneWatchMonitor');
   $('joinTitle').textContent = S('ui.phoneJoinTitle');

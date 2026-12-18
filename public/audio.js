@@ -113,6 +113,56 @@
     noiseBurst(t, 0.45, 0.6, 'lowpass', 1800, 0.7, g);
   });
 
+  // B is caught by a doll: harsh low hit + rising shriek-like noise, under 1.2 s
+  Sfx.caught = safe(function () {
+    var t = ctx.currentTime;
+    var g = ctx.createGain();
+    g.gain.value = 1.3;
+    g.connect(master);
+    tone('sawtooth', 62, t, 0.55, 0.5, g, 34);
+    tone('square', 124, t, 0.3, 0.16, g, 60);
+    noiseBurst(t, 0.25, 0.5, 'lowpass', 900, 0.8, g);
+    // rising shriek: two detuned saws sweeping up, plus bandpassed noise sweeping up
+    tone('sawtooth', 520, t + 0.08, 0.95, 0.12, g, 2600);
+    tone('sawtooth', 548, t + 0.08, 0.95, 0.09, g, 2750);
+    var s = noiseSrc();
+    var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5;
+    bp.frequency.setValueAtTime(900, t + 0.05);
+    bp.frequency.exponentialRampToValueAtTime(4200, t + 1.0);
+    var ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t + 0.05);
+    ng.gain.exponentialRampToValueAtTime(0.22, t + 0.4);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.05);
+    s.connect(bp); bp.connect(ng); ng.connect(g);
+    s.start(t + 0.05, Math.random()); s.stop(t + 1.1);
+  });
+
+  // soft wood/plastic creak
+  Sfx.creak = safe(function () {
+    var t = ctx.currentTime;
+    var o = ctx.createOscillator(); o.type = 'sawtooth';
+    var f0 = 150 + Math.random() * 70;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.linearRampToValueAtTime(f0 * 1.5, t + 0.18);
+    o.frequency.linearRampToValueAtTime(f0 * 0.8, t + 0.5);
+    var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 700 + Math.random() * 400; bp.Q.value = 7;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.06, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    o.connect(bp); bp.connect(g); g.connect(master);
+    o.start(t); o.stop(t + 0.6);
+    noiseBurst(t + 0.05, 0.3, 0.02, 'bandpass', 1500, 3);
+  });
+
+  // tiny tick when A starts watching a doll
+  Sfx.freeze = safe(function () {
+    var t = ctx.currentTime;
+    tone('square', 1500, t, 0.03, 0.07, master, 700);
+    noiseBurst(t, 0.02, 0.05, 'highpass', 3500, 1);
+    tone('sine', 420, t + 0.035, 0.07, 0.05, master, 300);
+  });
+
   var utter = null;
   function speak(text) {
     try {

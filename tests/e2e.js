@@ -25,7 +25,7 @@ function freePort() {
 (async () => {
   const port = await freePort();
   const root = path.join(__dirname, '..');
-  const srv = spawn('node', ['server/index.js'], { cwd: root, env: { ...process.env, PORT: String(port), DEV: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const srv = spawn('node', ['server/index.js'], { cwd: root, env: { ...process.env, PORT: String(port), DEV: '1', CT_CREEP_MS: '600000', CT_MIN_SWITCH_MS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let srvLog = '';
   srv.stdout.on('data', d => srvLog += d); srv.stderr.on('data', d => srvLog += d);
   const stopServer = () => { try { srv.kill(); } catch (e) {} };
@@ -159,25 +159,124 @@ function freePort() {
     await waitFor(async () => ((await pcState()).pc.doors || []).find(d => d.id === 'D_GEN' && d.open), 4000, 'D_GEN open');
     check('9742 opens D_GEN', true);
     await pc.keyboard.press('Escape'); await sleep(200);
+    await ph.locator('#modeNormal').tap(); // leave night mode so the ch2 prompt appears later, when we switch to night
     await tele(880, 560);
     await waitFor(async () => await pc.locator('#cutscene').isVisible(), 5000, 'ch1 end cutscene');
     await advanceCutscene('ch1 end');
-    await waitFor(async () => await pc.locator('#endcard').isVisible(), 5000, 'end card');
-    await pc.screenshot({ path: `${OUT}/14-pc-end.png` });
 
-    console.log('# 4 special message');
+    console.log('# 4 chapter 2 (dolls)');
+    await waitFor(async () => (await pcState()).pc.scene === 'mall', 8000, 'mall scene');
+    await advanceCutscene('ch2 intro');
+    check('phase is ch2', (await pcState()).pc.phase === 'ch2', (await pcState()).pc.phase);
+    await pc.screenshot({ path: `${OUT}/14-pc-mall.png` });
+    const wsPh = (m) => ph.evaluate(m => window.__ph.ws.send(JSON.stringify(m)), m);
+    const interactAt = async (x, y, label) => {
+      await tele(x, y); await sleep(250);
+      await waitFor(async () => (await pcState()).pc.nearby, 3000, 'nearby ' + label);
+      await pc.keyboard.press('e'); await sleep(250);
+    };
+    const closeOv = async () => { await pc.keyboard.press('Escape'); await sleep(250); };
+    const pcDolls = async () => ((await pcState()).pc.dolls || []);
+    let dolls = await pcDolls();
+    check('PC sees 12 numbered dolls', dolls.length === 12 && dolls.every(d => typeof d.n === 'number'), dolls.length);
+    await ph.locator('#modeNormal').tap(); await sleep(400);
+    st = await phState();
+    check('phone sees 12 dolls with watched flag', (st.ph.entities || []).filter(e => e.kind === 'doll' && typeof e.watched === 'boolean').length === 12);
+    await ph.screenshot({ path: `${OUT}/15-phone-mall.png` });
+    // info hiding on PC
+    const pcJson = JSON.stringify(await pcState());
+    check('PC state never carries watch/prompt data', !/"watched"|"watch"|tell_b|"prompt"/.test(pcJson));
+    // watch cap 2, oldest dropped
+    await wsPh({ t: 'watch', id: 'd1' }); await sleep(150);
+    await wsPh({ t: 'watch', id: 'd2' }); await sleep(150);
+    await wsPh({ t: 'watch', id: 'd5' }); await sleep(300);
+    st = await phState();
+    check('watch cap 2, oldest dropped', st.ph.watch && st.ph.watch.ids.length === 2 && !st.ph.watch.ids.includes('d1') && st.ph.watch.ids.includes('d5'), st.ph.watch);
+    await wsPh({ t: 'watch', id: 'd2' }); await wsPh({ t: 'watch', id: 'd5' }); await sleep(300); // toggle both off
+    // caught by an unwatched doll
+    dolls = await pcDolls();
+    const d9 = dolls.find(d => d.id === 'd9');
+    await tele(d9.x + 12, d9.y); await sleep(500);
+    let pos2 = await playerPos();
+    check('caught: B sent back to the entrance', pos2 && Math.abs(pos2.x - 300) < 30 && Math.abs(pos2.y - 570) < 30, pos2);
+    dolls = await pcDolls();
+    { const w9 = require('../data/world.json').scenes.mall.dolls.list.find(d => d.id === 'd9'); const n9 = dolls.find(d => d.id === 'd9'); check('caught: dolls back in ring', Math.abs(n9.x - w9.x) < 2 && Math.abs(n9.y - w9.y) < 2, [n9, w9]); }
+    await pc.screenshot({ path: `${OUT}/16-pc-caught.png` });
+    // shops: notes + blind rect + jump scare
+    await interactAt(120, 320, 'diary');
+    await waitFor(async () => await pc.locator('#inspect').isVisible(), 3000, 'diary inspect');
+    const t1 = await pc.locator('#inspect').innerText();
+    st = await phState();
+    check('phone cannot see B inside a shop', !(st.ph.entities || []).some(e => e.kind === 'player'), (st.ph.entities || []).map(e => e.kind));
+    await closeOv();
+    await interactAt(840, 320, 'notice');
+    await waitFor(async () => await pc.locator('#inspect').isVisible(), 3000, 'notice inspect');
+    const t2 = await pc.locator('#inspect').innerText();
+    check('notice mentions the 7F study room', /七樓自修室/.test(t2), t2);
+    await closeOv();
+    await interactAt(480, 197, 'shop3 door');
+    await sleep(200);
+    await pc.screenshot({ path: `${OUT}/17-pc-jumpscare.png` });
+    await waitFor(async () => ((await pcState()).pc.doors || []).find(d => d.id === 'D_SHOP3' && d.open), 3000, 'D_SHOP3 open');
+    check('shop3 door opened by interaction', true);
+    await sleep(1200);
+    await interactAt(480, 90, 'ledger');
+    await waitFor(async () => await pc.locator('#inspect').isVisible(), 3000, 'ledger inspect');
+    const t3 = await pc.locator('#inspect').innerText();
+    const hintsAll = t1 + t2 + t3;
+    check('notes name the three key dolls', /三號/.test(hintsAll) && /七號/.test(hintsAll) && /十一號/.test(hintsAll), hintsAll);
+    await closeOv();
+    // tell_b prompt (night mode, ch2)
+    await ph.locator('#modeNight').tap(); await sleep(500);
+    st = await phState();
+    check('tell_b prompt appears in night mode', st.ph.prompt && st.ph.prompt.id === 'tell_b', st.ph.prompt);
+    await ph.screenshot({ path: `${OUT}/18-phone-prompt.png` });
+    await wsPh({ t: 'choice', id: 'tell_b', choice: 'tell' }); await sleep(400);
+    st = await phState();
+    check('tell_b prompt closes after choice', !st.ph.prompt, st.ph.prompt);
+    await ph.locator('#modeNormal').tap(); await sleep(300);
+    // keys: A watches the doll, B takes the key
+    for (const n of [3, 7, 11]) {
+      dolls = await pcDolls();
+      const d = dolls.find(x => x.id === 'd' + n);
+      const dx = d.x - 480, dy = d.y - 380, L = Math.hypot(dx, dy);
+      await tele(d.x + dx / L * 36, d.y + dy / L * 36); await sleep(300);
+      // unwatched: cannot take
+      const before = (await pcState()).pc.keys;
+      await waitFor(async () => (await pcState()).pc.nearby, 3000, 'near doll ' + n);
+      await pc.keyboard.press('e'); await sleep(300);
+      if (n === 3) check('unwatched doll gives no key', (await pcState()).pc.keys === before, (await pcState()).pc.keys);
+      await wsPh({ t: 'watch', id: 'd' + n }); await sleep(300);
+      await pc.keyboard.press('e'); await sleep(400);
+      await waitFor(async () => (await pcState()).pc.keys === before + 1, 3000, 'key ' + n);
+      check('key taken from doll ' + n, true);
+      await closeOv();
+    }
+    check('three keys held', (await pcState()).pc.keys === 3);
+    await pc.screenshot({ path: `${OUT}/19-pc-keys.png` });
+    // central lock
+    await interactAt(480, 440, 'lock');
+    await waitFor(async () => ((await pcState()).pc.shutters || []).find(x => x.id === 'S_UP' && x.open), 3000, 'S_UP open');
+    check('three keys open the central shutter', true);
+    await tele(480, 380);
+    await waitFor(async () => await pc.locator('#cutscene').isVisible(), 5000, 'ch2 end cutscene');
+    await advanceCutscene('ch2 end');
+    await waitFor(async () => await pc.locator('#endcard').isVisible(), 5000, 'end card');
+    await pc.screenshot({ path: `${OUT}/20-pc-end.png` });
+
+    console.log('# 5 special message');
     await waitFor(async () => await ph.locator('#special').isVisible(), 5000, 'special modal');
-    await ph.screenshot({ path: `${OUT}/15-phone-special.png` });
+    await ph.screenshot({ path: `${OUT}/21-phone-special.png` });
     const btns = ph.locator('#special button');
     check('special has 3 choices', await btns.count() === 3, await btns.count());
     await btns.nth(1).tap();
     await waitFor(async () => { const s = await pcState(); return s.pc.ending && s.pc.ending.choice; }, 5000, 'choice on PC');
     check('PC ending carries choice', (await pcState()).pc.ending.choice === 'refuse', (await pcState()).pc.ending);
     await waitFor(async () => await pc.locator('#debrief').isVisible(), 4000, 'debrief visible');
-    await pc.screenshot({ path: `${OUT}/16-pc-debrief.png` });
-    await ph.screenshot({ path: `${OUT}/17-phone-after-choice.png` });
+    await pc.screenshot({ path: `${OUT}/22-pc-debrief.png` });
+    await ph.screenshot({ path: `${OUT}/23-phone-after-choice.png` });
 
-    console.log('# 5 console errors');
+    console.log('# 6 console errors');
     check('no browser console errors', errors.length === 0, errors.slice(0, 5));
   } catch (e) {
     failures++;
